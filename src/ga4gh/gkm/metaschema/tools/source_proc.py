@@ -6,7 +6,7 @@ import json
 import re
 import warnings
 from collections import defaultdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 import yaml
@@ -556,7 +556,7 @@ class YamlSchemaProcessor:
                         # TODO: fix below hard-coded name convention, yuck.
                         rel_root = self.schema_fp.parent.relative_to(self.root_schema_fp.parent, walk_up=True)
                         schema_stem = self.schema_fp.stem.split("-")[0]
-                        processed_node[k] = str(rel_root / f"{schema_stem}.json{v}")
+                        processed_node[k] = (rel_root / f"{schema_stem}.json").as_posix() + v
                 else:
                     self.process_property_tree_refs(raw_node[k], processed_node[k])
         elif isinstance(raw_node, list):
@@ -608,7 +608,7 @@ class YamlSchemaProcessor:
             class_ref = schema_class
         parsed_url = urlparse(self.id)
         parsed_id_path = parsed_url.path
-        base = Path(parsed_id_path).parent
+        base = PurePosixPath(parsed_id_path).parent
         # Profile sources inject their sub-namespace after the export key so
         # class $ids read ``.../<version>/json/XXX/<Class>``.
         if self.sub_namespace:
