@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """convert input .yaml to .rst artifacts"""
 
+import json
 import os
 import pathlib
 import sys
@@ -680,6 +681,21 @@ def render_additional_constraints(f, class_definition: dict) -> bool:
     return composition_sentence is not None
 
 
+def _property_description(attribs: dict) -> str:
+    """Supply a value constraint when the author left the description blank."""
+    description = attribs.get("description") or ""
+    if description.strip():
+        return description
+    if "const" in attribs:
+        return f"MUST be {json.dumps(attribs['const'], ensure_ascii=False)}"
+    if attribs.get("enum"):
+        values = [json.dumps(value, ensure_ascii=False) for value in attribs["enum"]]
+        if len(values) == 1:
+            return f"MUST be {values[0]}"
+        return "MUST be one of " + ", ".join(values)
+    return ""
+
+
 def render_information_model(f, properties: dict, required: list, note: str = "") -> None:
     """Render an Information Model list-table for a property set.
 
@@ -712,7 +728,7 @@ def render_information_model(f, properties: dict, required: list, note: str = ""
       - {resolve_flags(attribs)}
       - {resolve_type(attribs)}
       - {resolve_cardinality(name, attribs, synthetic)}
-      - {attribs.get("description", "")}"""
+      - {_property_description(attribs)}"""
         print("\n".join(line.rstrip() for line in row.splitlines()), file=f)
 
 

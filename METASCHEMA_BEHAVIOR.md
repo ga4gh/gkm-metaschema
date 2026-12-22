@@ -202,6 +202,10 @@ Why the distinction matters:
     """
     ```
 
+  - In Information Model tables, a property with a blank or missing
+    description gets a generated value constraint when it declares `const`
+    or `enum`. For example, `const: Example` renders as `MUST be "Example"`.
+    An explicit description takes precedence. The schema itself is unchanged.
   - Abstract classes are flagged with an **Abstract Class** notation.
   - **`allOf`-composed** classes (recipes/profiles) render a **flattened
     effective-property table**: the base class's properties overlaid with the
