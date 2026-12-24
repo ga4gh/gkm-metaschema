@@ -37,7 +37,8 @@ def _redirect_refs(obj: dict | list, dest_path: Path, root_proc: YamlSchemaProce
                     raise ValueError("Expected only one fragment operator.")
                 if fragment:
                     m = frag_re.match(fragment)
-                    assert m is not None
+                    if m is None:
+                        raise ValueError(f"Invalid $ref fragment in {v!r} while generating {dest_path.name}")
                     ref_class = m.group(2)
                 else:
                     ref_class = ref.split("/")[-1].split(".")[0]

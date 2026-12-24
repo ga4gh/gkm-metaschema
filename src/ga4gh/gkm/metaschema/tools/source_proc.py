@@ -332,7 +332,10 @@ class YamlSchemaProcessor:
         defined_classes = self.processed_classes
         for key in self.import_process_order:
             other = self.import_processors[key]
-            assert len(defined_classes & other.processed_classes) == 0
+            duplicates = defined_classes & other.processed_classes
+            if duplicates:
+                names = ", ".join(sorted(duplicates))
+                raise ValueError(f"Import {other.schema_fp} defines duplicate classes: {names}")
             defined_classes.update(other.processed_classes)
 
         # Every curie prefix declared anywhere in the merged content -- by
@@ -380,7 +383,8 @@ class YamlSchemaProcessor:
                     obj[k] = l
                 elif isinstance(v, str) and k == "$ref":
                     match = defs_re.match(v)
-                    assert match, v
+                    if not match:
+                        raise ValueError(f"Expected a local $ref under #/$defs/ or #/definitions/, got {v!r}")
                     if match.group(1) != self.schema_def_keyword:
                         obj[k] = re.sub(re.escape(match.group(1)), self.schema_def_keyword, v)
         except AttributeError:

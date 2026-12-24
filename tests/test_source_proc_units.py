@@ -11,8 +11,8 @@ import warnings
 import pytest
 import yaml
 
-from ga4gh.gkm.metaschema.tools.source_proc import LostIriReferenceWarning
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.scripts.source2splitjs import split_defs_to_js
+from ga4gh.gkm.metaschema.tools.source_proc import LostIriReferenceWarning, YamlSchemaProcessor
 
 
 def _build_parent_child(tmp_path, parent_type_prop, child_type_prop):
@@ -272,6 +272,32 @@ def _build_ref_schema(tmp_path, ref_value):
     with open(fp, "w") as f:
         yaml.safe_dump(schema, f)
     return YamlSchemaProcessor(fp)
+
+
+def test_merge_rejects_duplicate_classes(tmp_path):
+    source = _build_ref_schema(tmp_path, "#/$defs/Other").schema_fp
+    schema = yaml.safe_load(source.read_text())
+    schema["imports"] = {"refs": source.name}
+    root = tmp_path / "root-source.yaml"
+    root.write_text(yaml.safe_dump(schema))
+    proc = YamlSchemaProcessor(root)
+
+    with pytest.raises(ValueError, match="refs-source.yaml defines duplicate classes: Main, Other"):
+        proc.merge_imported()
+
+
+def test_merge_rejects_non_definition_ref(tmp_path):
+    proc = _build_ref_schema(tmp_path, "#/properties/other")
+
+    with pytest.raises(ValueError, match="local .*#/properties/other"):
+        proc.merge_imported()
+
+
+def test_split_rejects_invalid_fragment(tmp_path):
+    proc = _build_ref_schema(tmp_path, "#/properties/other")
+
+    with pytest.raises(ValueError, match="#/properties/other.*Main"):
+        split_defs_to_js(proc)
 
 
 def test_bare_ref_is_rejected(tmp_path):
