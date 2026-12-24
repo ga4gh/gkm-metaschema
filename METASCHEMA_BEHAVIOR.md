@@ -556,6 +556,33 @@ source2updated --check --disallow-versioned-refs schema/example
 
 See the [update command](src/ga4gh/gkm/metaschema/tools/release_prep/schema_versions.py).
 
+## 14. Local release preparation
+
+Run `gkm-release-prep` from a trusted Git checkout. The directory name selects
+`schema/<product>/metaschema.yaml` and its local version key. Supply a semantic
+version without a leading `v`. For a product without dependencies, start with
+a read-only check.
+
+```sh
+gkm-release-prep --version 1.1.0 --validate --fail-on-dirty
+gkm-release-prep --version 1.1.0 --fail-on-dirty
+```
+
+For one immediate upstream submodule, choose `--upstream-branch BRANCH` or
+`--use-current-upstream-branch`. The command selects the highest reachable
+semantic version tag unless you pin an exact reachable `--upstream-tag`.
+Use `--skip-upstream` to keep the current checkout.
+
+Validation uses local refs and skips fetching, file edits, and builds.
+A release can initialize and fetch the submodule, check out the tag in
+detached HEAD mode, and record a requested branch in `.gitmodules`. It then
+updates the local config and sources, runs `make clean` and `make all` in
+`schema/`, and verifies source references in strict check mode.
+
+Review `git status` and `git diff` before committing or retrying. The command
+leaves changes unstaged and does not roll back completed steps on failure.
+See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/cli.py).
+
 ## Known limitations
 
 - **No source-attribute validation.** The processor is a transform, not a
@@ -605,6 +632,8 @@ See the [update command](src/ga4gh/gkm/metaschema/tools/release_prep/schema_vers
   Sources that share a directory in production share one within each test.
 - [Updater tests](tests/test_update_schema_versions.py) check read-only mode,
   formatting preservation, invalid batches, and unsafe inputs.
+- [Release tests](tests/test_release_prep.py) use disposable Git repositories
+  to verify tag selection, worktree checks, rebuilds, and failure handling.
 
 Run everything with `make test` (or `pytest tests/`).
 
