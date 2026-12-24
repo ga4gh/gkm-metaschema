@@ -1,4 +1,9 @@
-"""Test processor validation, inheritance, and reference resolution."""
+"""Test processor validation, inheritance, and reference resolution.
+
+Build tests exercise RST cleanup, CURIE resolution, and class rules indirectly.
+These tests also check why class type matters for validation. Abstract classes
+allow extra properties, while strict concrete classes reject them.
+"""
 
 import warnings
 
