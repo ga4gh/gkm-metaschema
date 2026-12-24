@@ -1,10 +1,4 @@
-"""Unit tests for YamlSchemaProcessor pure helpers and class predicates.
-
-These lock in behavior that the higher-level build tests exercise only
-indirectly: RST scrubbing, CURIE resolution, the class-classification
-predicates under the abstract/concrete convention, and the additionalProperties
-policy (open on abstract, closed on strict concrete classes).
-"""
+"""Test processor validation, inheritance, and reference resolution."""
 
 import warnings
 
@@ -275,6 +269,7 @@ def _build_ref_schema(tmp_path, ref_value):
 
 
 def test_merge_rejects_duplicate_classes(tmp_path):
+    """Report the imported file and all duplicate class names in sorted order."""
     source = _build_ref_schema(tmp_path, "#/$defs/Other").schema_fp
     schema = yaml.safe_load(source.read_text())
     schema["imports"] = {"refs": source.name}
@@ -287,6 +282,7 @@ def test_merge_rejects_duplicate_classes(tmp_path):
 
 
 def test_merge_rejects_non_definition_ref(tmp_path):
+    """Reject a local reference outside the definitions during a merge."""
     proc = _build_ref_schema(tmp_path, "#/properties/other")
 
     with pytest.raises(ValueError, match="local .*#/properties/other"):
@@ -294,6 +290,7 @@ def test_merge_rejects_non_definition_ref(tmp_path):
 
 
 def test_split_rejects_invalid_fragment(tmp_path):
+    """Identify the invalid reference and the class being written."""
     proc = _build_ref_schema(tmp_path, "#/properties/other")
 
     with pytest.raises(ValueError, match="#/properties/other.*Main"):
