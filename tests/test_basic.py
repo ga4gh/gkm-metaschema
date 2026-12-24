@@ -1,8 +1,6 @@
 import io
 import json
-import os
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -74,12 +72,14 @@ def test_class_create():
     assert True
 
 
-def test_docs_create():
-    defs = processor.def_fp
-    shutil.rmtree(defs, ignore_errors=True)
-    os.makedirs(defs)
-    y2t(processor)
-    assert True
+def test_docs_create(tmp_path):
+    proc = YamlSchemaProcessor(root / "data/vrs/vrs-source.yaml")
+    expected = proc.def_fp / "Allele.rst"
+    proc.def_fp = tmp_path
+
+    y2t(proc)
+
+    assert (tmp_path / "Allele.rst").read_bytes() == expected.read_bytes()
 
 
 if __name__ == "__main__":

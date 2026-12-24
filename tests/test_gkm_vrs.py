@@ -22,13 +22,15 @@ import pytest
 import yaml
 
 from ga4gh.gkm.metaschema.scripts.source2splitjs import split_defs_to_js
-from ga4gh.gkm.metaschema.scripts.y2t import build_cross_references
-from ga4gh.gkm.metaschema.scripts.y2t import describe_composition_member
-from ga4gh.gkm.metaschema.scripts.y2t import flatten_allof
+from ga4gh.gkm.metaschema.scripts.y2t import (
+    build_cross_references,
+    describe_composition_member,
+    flatten_allof,
+    render_class,
+    resolve_cardinality,
+    resolve_type,
+)
 from ga4gh.gkm.metaschema.scripts.y2t import main as y2t
-from ga4gh.gkm.metaschema.scripts.y2t import render_class
-from ga4gh.gkm.metaschema.scripts.y2t import resolve_cardinality
-from ga4gh.gkm.metaschema.scripts.y2t import resolve_type
 from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
 
 root = Path(__file__).parent
@@ -765,25 +767,21 @@ def test_statement_proposition_retains_irireference(tmp_path):
         assert f":ref:`{proposition_name}` | :ref:`iriReference`" in rst
 
 
-def _generate_outputs(proc, clean=True):
-    """Write the per-class json/ split schemas and def/ .rst docs for a schema.
+def _generate_outputs(proc, tmp_path):
+    """Keep shared and profile output paths relative to the test directory."""
+    proc.json_fp = tmp_path / proc.json_fp.relative_to(proc.schema_fp.parent)
+    proc.def_fp = tmp_path / proc.def_fp.relative_to(proc.schema_fp.parent)
 
-    ``clean=False`` keeps existing def/ artifacts, needed when two schemas
-    (e.g. cat-vrs and recipes) share one output directory.
-    """
-    split_defs_to_js(proc)  # creates <schema_dir>/json/<Class>
-    if clean:
-        shutil.rmtree(proc.def_fp, ignore_errors=True)
-    os.makedirs(proc.def_fp, exist_ok=True)
-    y2t(proc)  # creates <schema_dir>/def/<Class>.rst
+    split_defs_to_js(proc)
+    y2t(proc)
 
 
-def test_gkm_core_outputs_generated():
+def test_gkm_core_outputs_generated(tmp_path):
     """gkm-core must emit json/ and def/ artifacts like vrs does. Because it is
     only pulled in as an import elsewhere, nothing generated these before; the
     scoped suite now drives them directly. Abstract classes are emitted too."""
     proc = YamlSchemaProcessor(GKM_CORE)
-    _generate_outputs(proc)
+    _generate_outputs(proc, tmp_path)
     # concrete class
     assert (proc.json_fp / "Coding").exists()
     assert (proc.def_fp / "Coding.rst").exists()
@@ -791,25 +789,25 @@ def test_gkm_core_outputs_generated():
     assert (proc.json_fp / "Entity").exists()
 
 
-def test_vrs_outputs_generated():
+def test_vrs_outputs_generated(tmp_path):
     proc = YamlSchemaProcessor(VRS)
-    _generate_outputs(proc)
+    _generate_outputs(proc, tmp_path)
     assert (proc.json_fp / "Allele").exists()
     assert (proc.def_fp / "Allele.rst").exists()
     # abstract class emitted
     assert (proc.json_fp / "Variation").exists()
 
 
-def test_catvrs_outputs_generated():
+def test_catvrs_outputs_generated(tmp_path):
     """cat-vrs and recipes live in the same directory and share json/ and def/.
-    Generate cat-vrs first (clean), then recipes without wiping cat-vrs's docs."""
+    Generate cat-vrs first, then recipes without wiping cat-vrs's docs."""
     cat = YamlSchemaProcessor(CAT_VRS)
-    _generate_outputs(cat, clean=True)
+    _generate_outputs(cat, tmp_path)
     assert (cat.json_fp / "CategoricalVariant").exists()
     assert (cat.def_fp / "CategoricalVariant.rst").exists()
 
     rec = YamlSchemaProcessor(RECIPES)
-    _generate_outputs(rec, clean=False)
+    _generate_outputs(rec, tmp_path)
     assert (rec.json_fp / "ProteinSequenceConsequence").exists()
     assert (rec.def_fp / "ProteinSequenceConsequence.rst").exists()
     # cat-vrs docs survived the recipes generation in the shared directory
@@ -823,16 +821,16 @@ def test_va_spec_builds(src):
     _assert_no_extends(proc.for_js)
 
 
-def test_va_spec_base_outputs_generated():
+def test_va_spec_base_outputs_generated(tmp_path):
     """domain-entities and va-core share va-spec/json and va-spec/def; generate
-    domain-entities first (clean), then va-core without wiping its docs."""
+    domain-entities first, then va-core without wiping its docs."""
     de = YamlSchemaProcessor(DOMAIN_ENTITIES)
-    _generate_outputs(de, clean=True)
+    _generate_outputs(de, tmp_path)
     assert (de.json_fp / "Condition").exists()
     assert (de.def_fp / "Condition.rst").exists()
 
     vc = YamlSchemaProcessor(VA_CORE)
-    _generate_outputs(vc, clean=False)
+    _generate_outputs(vc, tmp_path)
     assert (vc.json_fp / "Method").exists()
     assert (vc.def_fp / "Method.rst").exists()
     # domain-entities docs survived va-core generation in the shared directory
@@ -840,14 +838,14 @@ def test_va_spec_base_outputs_generated():
 
 
 @pytest.mark.parametrize("src", VA_PROFILES, ids=lambda p: p.name.replace("-profile-source.yaml", ""))
-def test_va_spec_profile_outputs_generated(src):
+def test_va_spec_profile_outputs_generated(src, tmp_path):
     proc = YamlSchemaProcessor(src)
-    _generate_outputs(proc)
+    _generate_outputs(proc, tmp_path)
     assert proc.json_fp.is_dir() and any(proc.json_fp.iterdir())
     assert proc.def_fp.is_dir() and any(proc.def_fp.iterdir())
 
 
-def test_profile_def_contains_only_own_classes():
+def test_profile_def_contains_only_own_classes(tmp_path):
     """A profile's def/XXX holds exactly its own classes -- the same set as
     json/XXX -- not the classes it reaches via import. Those land in the
     shared top-level def/ instead (see y2t.main's own_def_fp/top_def_fp
@@ -857,7 +855,7 @@ def test_profile_def_contains_only_own_classes():
     fail this.
     """
     proc = YamlSchemaProcessor(root / "data/va-spec/aac-2017-profile-source.yaml")
-    _generate_outputs(proc)
+    _generate_outputs(proc, tmp_path)
     own_json_classes = {p.name for p in proc.json_fp.iterdir()}
     own_def_classes = {p.stem for p in proc.def_fp.glob("*.rst")}
     assert own_def_classes == own_json_classes
@@ -872,7 +870,7 @@ def test_profile_def_contains_only_own_classes():
     assert (top_def_fp / "Coding.rst").exists()
 
 
-def test_cross_references_span_whole_folder_not_just_rendering_source():
+def test_cross_references_span_whole_folder_not_just_rendering_source(tmp_path):
     """Used in:/Subclasses: on a shared top-level def/ file (e.g. gkm-core's
     Coding, pulled in by every va-spec profile) must reflect every profile
     that references it, not just whichever profile's y2t run wrote the file
@@ -887,7 +885,7 @@ def test_cross_references_span_whole_folder_not_just_rendering_source():
     this call's own computation.
     """
     aac = YamlSchemaProcessor(root / "data/va-spec/aac-2017-profile-source.yaml")
-    _generate_outputs(aac)
+    _generate_outputs(aac, tmp_path)
     coding_rst = (aac.def_fp.parent / "Coding.rst").read_text()
     assert "AmpAscoCapEvidenceLine" in coding_rst  # aac-2017's own reference
     assert "VariantPathogenicityStatement" in coding_rst  # acmg-2015, a sibling
@@ -1002,6 +1000,7 @@ def test_profile_ref_to_base_class_omits_sub_namespace(tmp_path):
     sub-namespace segment injected -- the sub-namespace belongs to the
     referencing profile, not to a class the profile doesn't own."""
     proc = YamlSchemaProcessor(root / "data/va-spec/aac-2017-profile-source.yaml")
+    proc.json_fp = tmp_path / proc.json_fp.relative_to(proc.schema_fp.parent)
     split_defs_to_js(proc)
     amp = json.loads((proc.json_fp / "AmpAscoCapEvidenceLine").read_text())
     evidence_line_ref = amp["allOf"][0]["$ref"]
