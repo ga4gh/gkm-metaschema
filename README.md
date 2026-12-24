@@ -3,7 +3,7 @@
 
 Tools and scripts for parsing the GA4GH Genomic Knowledge Standards (GKS) metaschemas.
 The metaschema processor (MSP) converts
-[JSON Schema Version 2020-12](json-schema.org/draft/2020-12/schema) in YAML to
+[JSON Schema Version 2020-12](https://json-schema.org/draft/2020-12/schema) in YAML to
 reStructuredText (RST) and JSON files.
 
 Currently used in:
@@ -12,6 +12,19 @@ Currently used in:
 * [VRS](https://github.com/ga4gh/vrs)
 * [VA-Spec](https://github.com/ga4gh/va-spec/)
 * [Cat-VRS](https://github.com/ga4gh/cat-vrs)
+
+## Product builds and releases
+
+Start with the [authoring guide](docs/schema-authoring/index.md) or the
+[worked example](docs/example-workflow/index.md). Existing source-only builds
+can keep their current layout. To manage versions across products, add
+[product configuration](docs/schema-authoring/configuration.md) and follow
+the [release guide](docs/release-management/release-prep.md).
+
+To preview the guides locally, install the documentation dependencies and run MkDocs.
+
+    python -m pip install -e '.[docs]'
+    mkdocs serve
 
 ## Metaschema processing model
 

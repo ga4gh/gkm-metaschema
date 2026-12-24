@@ -1,0 +1,12 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://w3id.org/ga4gh/schema/dependent-product/2.0.0/dependent-source.yaml"
+title: Dependent Product
+type: object
+$defs:
+  DependentModel:
+    type: object
+    description: A record that points to a foundation model.
+    maturity: draft
+    properties:
+      foundation:
+        $refCurie: foundation:FoundationModel

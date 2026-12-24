@@ -1,0 +1,6 @@
+versions:
+  dependent-product: 2.0.0
+imports:
+  foundation: ../foundation-product/foundation-source.yaml
+namespaces:
+  foundation: /ga4gh/schema/foundation-product/{version}/json/
