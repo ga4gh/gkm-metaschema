@@ -68,17 +68,25 @@ gkm-release-prep --version 1.1.0 --use-current-upstream-branch
 
 ### Release Workflow
 
-For a downstream product, release prep performs the following steps:
+Choose a local check or a release run. Only the release run changes the working tree.
 
 ```mermaid
 flowchart TD
-  Branch[Confirm upstream branch] --> Tag[Resolve upstream tag]
-  Tag --> Submodule[Update submodule]
-  Submodule --> Config[Update metaschema.yaml]
+  Start[gkm-release-prep] --> Check{Validation only?}
+  Check -->|Yes| Local[Check local inputs and refs]
+  Local --> Stop[Report plan without writing]
+  Check -->|No| Upstream{Update upstream?}
+  Upstream -->|Yes| Tag[Fetch and resolve a reachable tag]
+  Tag --> Checkout[Check out tag and record branch]
+  Checkout --> Config[Update metaschema.yaml]
+  Upstream -->|No| Config
   Config --> Sources[Update source versions]
-  Sources --> Build[Regenerate artifacts]
-  Build --> Verify[Verify references]
+  Sources --> Build[Run make clean and make all]
+  Build --> Verify[Check managed references]
+  Verify --> Review[Review unstaged changes]
 ```
+
+For a downstream release with an upstream update, the steps are as follows.
 
 1. Initialize the submodule if needed, then fetch remote branches and tags.
 2. Verify `origin/<branch>` and resolve the requested or highest reachable semantic version tag.

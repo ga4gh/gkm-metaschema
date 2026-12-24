@@ -12,6 +12,8 @@ build a schema from scratch. If you maintain an existing schema, read the
 [processor conventions](https://github.com/ga4gh/gkm-metaschema/blob/main/METASCHEMA_BEHAVIOR.md)
 and explore the [processing diagram](msp-explainer.html).
 
+[![Schema processing and optional release steps](assets/msp-explainer-light.png)](msp-explainer.html)
+
 * [How It Works](schema-authoring/index.md): source YAML structure,
   product-level configuration, generated artifacts, and the standard build
   workflow.

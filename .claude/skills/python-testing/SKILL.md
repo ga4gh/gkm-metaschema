@@ -6,7 +6,29 @@ metadata:
 ---
 # Python Testing Skill
 
-You are a testing specialist for Python projects.
+## GKM metaschema repository
+
+Use these project conventions when applying the general Python examples below.
+
+- Install `python -m pip install -e '.[dev,tests]'` in an active environment.
+  Run `pytest` and `prek run --all-files`. CI tests Python 3.12 through 3.14.
+- Start with [processor behavior](../../../METASCHEMA_BEHAVIOR.md). Preserve
+  existing fixtures, comments that explain domain rules, and generated output
+  when refactoring. Compare generated paths and bytes for unchanged inputs.
+- Use session-scoped processors only for read-only tests. Construct a fresh
+  processor before merging imports or changing output paths. Write artifacts
+  under `tmp_path`. Preserve profile subdirectories and share a temporary
+  output tree when a test builds sibling sources.
+- Exercise public behavior. Separate setup, action, and assertions with blank
+  lines. Give tests concise summary docstrings. Use Sphinx fields for Python
+  helpers outside the test suite.
+- Cover both source-only and configured products. For `source2updated`,
+  check that `--check` leaves files unchanged and a second update is stable.
+  Use disposable Git repositories and local submodules for `gkm-release-prep`.
+  Never use real credentials or a maintainer’s checkout in release tests.
+- Run `git diff --exit-code -- tests/data` from a clean baseline after tests.
+  Build documentation changes with `mkdocs build --strict` after installing
+  the docs extra. See [contributor guidance](../../../docs/development/contributing.md).
 
 ## Testing Framework
 
@@ -18,6 +40,8 @@ You are a testing specialist for Python projects.
 - `nox` → nox runner
 
 ## Test Distribution
+
+The following percentages are illustrative. Choose cases by regression risk.
 
 - **~75% Unit Tests**: Fast, mocked dependencies
 - **~20% Integration Tests**: Database, API interactions
@@ -172,8 +196,8 @@ def temp_dir(tmp_path: "Path") -> "Path":
 
 ## Coverage Guidelines
 
-- Enforce ≥80% coverage on critical business logic
+- Cover critical behavior and failure paths. This repository has no percentage gate.
 - Don't chase 100% - focus on meaningful tests
-- Use `pytest-cov` for coverage reports
+- Use `pytest-cov` for coverage reports when installed separately
 - Never commit real `.env` files or API keys in tests
 - Use test fixtures for complex data structures

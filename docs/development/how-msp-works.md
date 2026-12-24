@@ -8,10 +8,11 @@ and [Release Preparation](../release-management/release-prep.md).
 
 ```mermaid
 flowchart LR
-  Config[metaschema.yaml] --> Processor[YamlSchemaProcessor]
+  Config[Optional metaschema.yaml] -.-> Processor[YamlSchemaProcessor]
   Source[Root source YAML] --> Processor
   Imports[Imported source YAML] --> Processor
   Processor --> Resolved[Resolved schema model]
+  Resolved --> Merged[Merged YAML]
   Resolved --> Json[Split JSON Schema]
   Resolved --> Rst[RST definitions]
 ```
@@ -40,6 +41,16 @@ The source-processing scripts use the processed model to produce output:
 
 Generated output must use concrete `$ref` URLs and versions. It must not retain
 `$refCurie` or `{version}` templates.
+
+## Where to make changes
+
+| Responsibility | Module under `src/ga4gh/gkm/metaschema/` |
+| --- | --- |
+| Discover config and apply referenced imports | `tools/config.py`, `tools/source_config.py` |
+| Resolve inheritance and combine property constraints | `tools/source_proc.py`, `tools/properties.py` |
+| Route split references and render folder-wide RST | `scripts/source2splitjs.py`, `scripts/y2t.py` |
+| Plan source edits and replace files | `tools/release_prep/schema_versions.py`, `tools/release_prep/files.py` |
+| Select upstream tags and coordinate builds | `tools/release_prep/upstream.py`, `tools/release_prep/cli.py` |
 
 ## Version Management
 

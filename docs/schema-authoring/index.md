@@ -8,7 +8,8 @@ complete inherited JSON Schema and RST artifacts. Use this guide when editing mo
 ```mermaid
 flowchart LR
   Source[Source YAML with local definitions] --> MSP[MSP resolves inheritance and imports]
-  MSP --> Json[Complete JSON Schema]
+  Config[Optional product config] -.-> MSP
+  MSP --> Json[Split JSON Schema]
   MSP --> Rst[Generated RST]
 ```
 

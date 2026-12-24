@@ -29,6 +29,10 @@ namespaces:
   cat-vrs: /ga4gh/schema/cat-vrs/{version}/json/
 ```
 
+For example, if the VRS config sets `vrs: 2.2.0`, a source property with
+`$refCurie: vrs:Variation` resolves to `/ga4gh/schema/vrs/2.2.0/json/Variation`.
+The VA-Spec product retains its own version, `1.1.0`.
+
 ## Ownership
 
 ```mermaid

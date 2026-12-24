@@ -46,8 +46,11 @@ the processor expands into standard JSON Schema. In brief:
   descriptions/comments/array sizes, and add properties — but it may **not**
   rename an inherited property or change its `type`/`const`/`default`
   (violations raise an error).
-* **References** to an abstract class stay direct `$ref`s (no expansion into a
-  `oneOf` of descendants).
+* **References** use local `$ref` fragments or `$refCurie` for imported classes.
+  A reference to an abstract class stays direct. An abstract class can opt
+  into `sealed: true` to derive its own `oneOf` of concrete descendants in
+  the same source. MSP warns when specialization drops an inherited or
+  composed `iriReference` alternative.
 * **Closure** (with `strict: true`): concrete classes get
   `additionalProperties: false`; `allOf`/`anyOf`/`oneOf`-composed classes get
   `unevaluatedProperties: false`; abstract classes are left open.
@@ -66,13 +69,12 @@ when processor behavior changes.
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/msp-explainer-dark.png">
     <img
       width="900"
-      alt="The metaschema processor explained as a compiler: a DRY *-source.yaml is compiled — inlining inheritance, resolving $refs, injecting type: object — into self-contained per-class JSON Schemas plus RST docs, subject to type-system guarantees (base members first, Liskov substitution, concrete types sealed / abstract left open, abstract types not instantiated)."
+      alt="MSP expands inherited fields and produces per-class JSON Schema and RST. Optional product configuration supplies versions for reference checks and local release preparation."
       src="docs/assets/msp-explainer-light.png">
   </picture>
 </a>
 
-_Click the image for full resolution, or open the self-contained interactive
-version at [`docs/msp-explainer.html`](docs/msp-explainer.html)._
+_Open the [light](docs/assets/msp-explainer-light.png) or [dark](docs/assets/msp-explainer-dark.png) figure at full resolution, or view the responsive HTML at [`docs/msp-explainer.html`](docs/msp-explainer.html)._
 
 </details>
 
@@ -106,75 +108,75 @@ Run the test suite with
 
     make test
 
-## Usage
+## Building a product schema
 
-### File Hierarchy
+MSP reads files ending in `-source.yaml`. For a source-only build, keep
+imports and namespaces in the source. To manage versions across files,
+put one `metaschema.yaml` in the product directory. For example, a repository
+named `example` can use this layout.
 
-The metaschema processor expects the following hierarchy:
+```text
+example/
+├── schema/
+│   ├── Makefile
+│   └── example/
+│       ├── metaschema.yaml
+│       ├── example-source.yaml
+│       ├── trial-profile-source.yaml
+│       ├── Makefile
+│       └── prune.mk
+└── docs/                     # optional product documentation
+    ├── Makefile
+    └── source/
+```
 
-    ├── docs
-    │   ├── source
-    │   |   ├── ...
-    │   ├── Makefile
-    ├── schema
-    │   ├──gkm_schema
-    │   |   ├── gkm-schema-source.yaml
-    │   |   ├── Makefile
-    │   |   ├── prune.mk
-    │   ├── Makefile
+Copy the [build templates](templates/product-schema/README.md) into the
+locations shown above. Run `make -C schema all` from the product root.
+The templates use the product config and update managed source versions
+before generation. To inspect changes first, run the read-only check below.
 
-* `docs`: [Sphinx](https://www.sphinx-doc.org/en/master/index.html) documentation
-    directory. **Must** be named `docs`.
-  * `source`: Directory containing documentation written in reStructuredText and Sphinx
-    configuration. **Must** be named `source`.
-  * `Makefile`: Commands to create the reStructuredText files.
-    This file should not change across GKS projects.
-* `schema`: Schema directory. Can also contain submodules for other GKS product schemas.
-  * `gkm_schema`: Schema directory for GKS product. The directory name should reflect
-    the product, e.g. `vrs`.
-    * `gkm-schema-source.yaml`: Source document for the JSON Schema 2020-12. The file name
-          should reflect the standard, e.g. `vrs-source.yaml`. The  file name **must** end
-          with `-source.yaml`.
-    * `Makefile`: Commands to create the reStructuredText and JSON files.
-          This file should not change across GKS projects.
-    * `prune.mk`: Cleanup of files in `def` and `json` directories based on source document.
-          This file should not change across GKS projects.
-  * `Makefile`: Commands to create the reStructuredText and JSON files.
+| Command | Result |
+| --- | --- |
+| `jsy2js < FILE` | Convert a YAML document on standard input to JSON. |
+| `source2classes FILE` | List exported classes. |
+| `source2jsy FILE` | Print the processed schema as YAML. |
+| `source2mergedjsy FILE` | Print YAML with imported definitions merged into the source. |
+| `source2splitjs FILE` | Write a JSON Schema file for each exported class. |
+| `y2t FILE` | Generate RST definitions and cross-references. |
+| `source2updated --check schema/example` | Report stale configured versions without editing sources. |
+| `source2updated schema/example` | Update managed version segments in source IDs and references. |
 
-### Contributing to the schema
+The build writes local classes under `json/` and `def/`. A profile such as
+`trial-profile-source.yaml` writes its own classes under `json/trial/` and
+`def/trial/`. Top-level `def/` also contains imported classes and references
+from sibling sources. See the [worked example](docs/example-workflow/index.md)
+for a build you can run in a temporary directory.
 
-To create the corresponding `def` (reStructuredText) and `json` files after making
-changes to the source document, from the _schema_ directory:
+### Preparing a release
 
-        make all
+Use a trusted checkout. The release command runs the product’s Makefiles.
+For a product without an upstream submodule, validate locally, prepare the
+release, and inspect the changes.
 
-The file structure will now look like:
+```sh
+gkm-release-prep --version 1.1.0 --validate --fail-on-dirty
+gkm-release-prep --version 1.1.0 --fail-on-dirty
+git status --short
+git diff
+```
 
-    ├── schema
-    │   ├──gkm_schema
-    |   |   ├── def
-    │   |   |   ├── ...
-    |   |   ├── json
-    │   |   |   ├── ...
-    │   |   ├── gkm-schema-source.yaml
-    │   |   ├── Makefile
-    │   |   ├── prune.mk
-    │   ├── Makefile
+For a downstream product, select the upstream branch, use the currently
+configured branch, or explicitly skip the upstream update. The
+[release guide](docs/release-management/release-prep.md) covers tag selection
+and recovery after a partial build. Changes remain unstaged for review.
 
-### Contributing to the docs
+### Building a product’s Sphinx documentation
 
-GKS specification documentation is written in reStructuredText and located in
-`docs/source`.
+Product repositories that use Sphinx typically keep hand-written RST in
+`docs/source/`. Include the generated definitions there and define the
+[`maturity-model` substitution](METASCHEMA_BEHAVIOR.md#8-outputs) in `conf.py`.
 
-To build documentation locally, you must install [entr](https://eradman.com/entrproject/):
-
-    brew install entr
-
-Then from the _docs_ directory:
-
-    make clean watch &
-
-Then, open `docs/build/html/index.html`. The above make command should build docs when
-the source changes.
-
-> **NOTE**: Some types of changes require recleaning and building.
+If the product provides a `watch` target, install [entr](https://eradman.com/entrproject/)
+with `brew install entr` on macOS. Run `make clean watch` from the product’s
+`docs/` directory and open `docs/build/html/index.html`. Run a clean build
+after removing or renaming classes.
