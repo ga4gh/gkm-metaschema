@@ -57,3 +57,18 @@ When changing the [processor diagram](../msp-explainer.html), update
 width and a 1.5 device scale factor in each browser color scheme. Save the
 results as `docs/assets/msp-explainer-light.png` and
 `docs/assets/msp-explainer-dark.png`. Check phone and tablet layouts too.
+
+## Publishing the guides
+
+The **Publish docs** workflow stores the version history on `gh-pages`.
+Every push to `main` updates `latest`, the default version. A tag such as
+`v0.4.0` adds a separate copy of the guides without changing the default.
+Use the version menu to switch between them.
+
+For initial setup, choose **GitHub Actions** as the source under
+**Settings → Pages**. Allow `main` and release tags to deploy to the
+`github-pages` environment. Run the workflow on `main` before the first tag
+so the site root redirects to `latest`.
+
+The workflow uploads the full history from `gh-pages` on every deployment.
+A push made with the workflow token alone does not trigger a Pages build.
