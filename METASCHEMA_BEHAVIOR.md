@@ -303,11 +303,11 @@ Why the distinction matters:
     **concrete** GA4GH-identifiable classes only. Abstract classes omit it even
     when they carry/inherit a `ga4gh` block, since they are never instantiated —
     the digest applies to the concrete subclasses that inherit it.
-  - `gkm generate-rst` renders a source's **full transitive import closure** (all
+  - `gkm-msp generate-rst` renders a source's **full transitive import closure** (all
     `*-source.yaml` beside it plus their imports, recursively — see
     [`_folder_processors`](src/ga4gh/gkm/metaschema/scripts/generate_rst.py)), but splits
     *where* each class lands: a source's **own** classes go into its own
-    `def/` (mirroring how `gkm generate-split-schemas` only emits a source's own classes
+    `def/` (mirroring how `gkm-msp generate-split-schemas` only emits a source's own classes
     into `json/`); every other class reached through the closure is rendered
     into the shared **top-level** `def/` (a profile's `def/XXX`'s parent, or
     `def/` itself for a non-profile source). Several sources in a folder can
@@ -324,7 +324,7 @@ Why the distinction matters:
     matters for shared top-level `def/` files: several sources can each pull
     in the same imported class and narrow/reference it differently, and
     computing cross-references only from the current invocation's own closure
-    would make the file's xref list depend on which source's `gkm generate-rst` run
+    would make the file's xref list depend on which source's `gkm-msp generate-rst` run
     happened to write it last. Computing them folder-wide instead makes every
     render of a given class identical regardless of write order.
 
@@ -347,7 +347,7 @@ space:
 - **Validation:** the `XXX` taken from the filename must equal the `XXX` in the
   file's own `$id` (its final path segment, `.../<version>/XXX-profile-source.yaml`).
   A mismatch raises a `ValueError` (with a fix hint) during processing.
-- **Docs:** a profile is a standalone unit for *rendering* — `gkm generate-rst` renders that
+- **Docs:** a profile is a standalone unit for *rendering* — `gkm-msp generate-rst` renders that
   profile's own classes into `def/XXX`, and every other class in its own
   import closure into the shared top-level `def/`, so sibling profiles in the
   same folder never end up with each other's classes in their `def/XXX`.
@@ -388,7 +388,7 @@ a class into that narrower contract:
 - **Materialized before any other processing runs**, so a sealed class is
   indistinguishable from a hand-authored container class (one that declares
   its own `oneOf`/`anyOf`/`allOf` directly) to everything downstream:
-  `is_container_class`, the split per-class `json/` output, and `gkm generate-rst`'s RST
+  `is_container_class`, the split per-class `json/` output, and `gkm-msp generate-rst`'s RST
   rendering (which renders the closed union as a "must match one of the
   following" list, alongside the class's own property table and
   **Subclasses:** cross-references) all just work, unchanged.
@@ -405,7 +405,7 @@ a class into that narrower contract:
   like `sealed` itself) records that its `oneOf` was already derived, so a
   repeat pass is a no-op instead of tripping the "already has `oneOf`"
   conflict guard against its own previously-derived union.
-- **`gkm generate-rst`'s RST** carries an explanatory **Sealed** note (alongside the
+- **`gkm-msp generate-rst`'s RST** carries an explanatory **Sealed** note (alongside the
   **Abstract Class** note) spelling out the restriction in prose, since
   "must match one of the following" on its own doesn't say *why* the list is
   exhaustive.
@@ -522,27 +522,27 @@ and [source configuration](src/ga4gh/gkm/metaschema/tools/schema_config.py).
 
 ### Merging and splitting
 
-`gkm generate-merged-schema` combines definitions into one document. A diamond import
+`gkm-msp generate-merged-schema` combines definitions into one document. A diamond import
 can reach the same source along several paths. Distinct sources defining the
 same class, conflicting paths for an import name, and invalid local definition
 references raise `ValueError` even under optimized Python.
 
-`gkm generate-split-schemas` keeps protected definitions inside the owner's file. An
+`gkm-msp generate-split-schemas` keeps protected definitions inside the owner's file. An
 internal reference such as `#/$defs/Detail` stays local there. Other references
 use the target owner's output path, including its profile directory when
 applicable. An invalid fragment names the reference and output class.
 
 ## 13. Checking and updating versions
 
-`gkm update-schema-versions` requires a product config. Pass a source file or a directory
+`gkm-msp update-schema-versions` requires a product config. Pass a source file or a directory
 to scan recursively for `*-source.yaml`. From a product repository root, run
 these commands to check the current state, apply the configured versions,
 and check the result.
 
 ```sh
-gkm update-schema-versions --check schema/example
-gkm update-schema-versions schema/example
-gkm update-schema-versions --check --disallow-versioned-refs schema/example
+gkm-msp update-schema-versions --check schema/example
+gkm-msp update-schema-versions schema/example
+gkm-msp update-schema-versions --check --disallow-versioned-refs schema/example
 ```
 
 - Check mode reports stale managed `$id` and `$ref` values with file and line
@@ -563,14 +563,14 @@ See the [update command](src/ga4gh/gkm/metaschema/tools/release_prep/update_sche
 
 ## 14. Local release preparation
 
-Run `gkm prepare-release` from a trusted Git checkout. The directory name selects
+Run `gkm-msp prepare-release` from a trusted Git checkout. The directory name selects
 `schema/<product>/metaschema.yaml` and its local version key. Supply a semantic
 version without a leading `v`. For a product without dependencies, start with
 a read-only check.
 
 ```sh
-gkm prepare-release --version 1.1.0 --validate --fail-on-dirty
-gkm prepare-release --version 1.1.0 --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --validate --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --fail-on-dirty
 ```
 
 For one immediate upstream submodule, choose `--upstream-branch BRANCH` or
@@ -626,7 +626,7 @@ See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/prepare_re
   accepting composed properties.
 - [`tests/test_gkm_vrs.py`](tests/test_gkm_vrs.py) — build, output-generation,
   ordering, abstract-emission, direct-ref, and `extends`-rejection checks
-  across the in-scope schemas, plus `gkm generate-rst` rendering checks (e.g. the
+  across the in-scope schemas, plus `gkm-msp generate-rst` rendering checks (e.g. the
   flattened `allOf` property table's handling of `false` narrowings and of a
   property several bases define).
 - [Configuration tests](tests/test_metaschema_config.py) check product discovery,
@@ -764,7 +764,7 @@ Behaviors intentionally **removed / changed** during the migration:
   audits.
 - `flatten_all_of` now handles a property narrowed to the boolean schema
   `false` (forbidden): it's left out of the **Information Model** table and
-  stays forbidden through further composition. Previously `gkm generate-rst` crashed on
+  stays forbidden through further composition. Previously `gkm-msp generate-rst` crashed on
   it, since it expected every property schema to be a dict — blocking docs
   generation for any profile that prohibits an inherited property (see
   [§8](#8-outputs)).

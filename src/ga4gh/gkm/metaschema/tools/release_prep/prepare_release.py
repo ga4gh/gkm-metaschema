@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     :raises subprocess.CalledProcessError: If Git or Make fails.
     :raises yaml.YAMLError: If the product YAML cannot be parsed.
     """
-    parser = argparse.ArgumentParser(prog="gkm prepare-release", description=__doc__)
+    parser = argparse.ArgumentParser(prog="gkm-msp prepare-release", description=__doc__)
     add_arguments(parser)
     return run(parser.parse_args(argv))
 

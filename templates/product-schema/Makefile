@@ -3,13 +3,13 @@ all:
 	@set -e; for dir in build json def; do \
 	  if [ -L "$$dir" ]; then echo "Linked output directory: $$dir" >&2; exit 1; fi; \
 	done
-	gkm update-schema-versions --disallow-versioned-refs .
+	gkm-msp update-schema-versions --disallow-versioned-refs .
 	mkdir -p build
 	@set -e; for source in ./*-source.yaml; do \
 	  stem=$${source%-source.yaml}; \
-	  gkm generate-classes "$$source" > "build/$$stem.classes"; \
-	  gkm generate-split-schemas "$$source"; \
-	  gkm generate-rst "$$source"; \
+	  gkm-msp generate-classes "$$source" > "build/$$stem.classes"; \
+	  gkm-msp generate-split-schemas "$$source"; \
+	  gkm-msp generate-rst "$$source"; \
 	done
 	$(MAKE) -f prune.mk prune
 

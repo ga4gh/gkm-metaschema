@@ -35,9 +35,9 @@ complete inherited definitions and concrete references.
 
 The source-processing scripts use the processed model to produce output:
 
-* `gkm generate-split-schemas` writes one JSON Schema artifact per exported class.
-* `gkm generate-rst` writes RST definition artifacts.
-* `gkm generate-classes` writes the class list used by product builds.
+* `gkm-msp generate-split-schemas` writes one JSON Schema artifact per exported class.
+* `gkm-msp generate-rst` writes RST definition artifacts.
+* `gkm-msp generate-classes` writes the class list used by product builds.
 
 Generated output must use concrete `$ref` URLs and versions. It must not retain
 `$refCurie` or `{version}` templates.
@@ -54,7 +54,7 @@ Generated output must use concrete `$ref` URLs and versions. It must not retain
 
 ## Version Management
 
-`gkm update-schema-versions` applies configured versions to source URL segments and checks
-for hard-coded versioned references. `gkm prepare-release` coordinates release
+`gkm-msp update-schema-versions` applies configured versions to source URL segments and checks
+for hard-coded versioned references. `gkm-msp prepare-release` coordinates release
 updates around that command, the immediate upstream submodule, and the product
 build.

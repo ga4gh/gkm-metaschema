@@ -21,7 +21,7 @@ def cli() -> None:
     :raises OSError: If schema files cannot be read or written.
     :raises ValueError: If the source schema fails validation.
     """
-    parser = argparse.ArgumentParser(prog="gkm", description=__doc__)
+    parser = argparse.ArgumentParser(prog="gkm-msp", description=__doc__)
     commands = parser.add_subparsers(title="commands", dest="command", required=True, metavar="COMMAND")
     for name, module in (
         ("generate-schema", generate_schema),

@@ -136,18 +136,19 @@ locations shown above. Run `make -C schema all` from the product root.
 The templates use the product config and update managed source versions
 before generation. To inspect changes first, run the read-only check below.
 
-Run `gkm --help` to list commands and `gkm prepare-release --help` for release options.
+The `ga4gh.gkm.metaschema` package installs the `gkm-msp` command.
+Run `gkm-msp --help` to list commands and `gkm-msp prepare-release --help` for release options.
 
 | Command | Result |
 | --- | --- |
-| `gkm convert-yaml-to-json < FILE` | Convert a YAML document on standard input to JSON. |
-| `gkm generate-classes FILE` | List exported classes. |
-| `gkm generate-schema FILE` | Print the processed schema as YAML. |
-| `gkm generate-merged-schema FILE` | Print YAML with imported definitions merged into the source. |
-| `gkm generate-split-schemas FILE` | Write a JSON Schema file for each exported class. |
-| `gkm generate-rst FILE` | Generate RST definitions and cross-references. |
-| `gkm update-schema-versions --check schema/example` | Report stale configured versions without editing sources. |
-| `gkm update-schema-versions schema/example` | Update managed version segments in source IDs and references. |
+| `gkm-msp convert-yaml-to-json < FILE` | Convert a YAML document on standard input to JSON. |
+| `gkm-msp generate-classes FILE` | List exported classes. |
+| `gkm-msp generate-schema FILE` | Print the processed schema as YAML. |
+| `gkm-msp generate-merged-schema FILE` | Print YAML with imported definitions merged into the source. |
+| `gkm-msp generate-split-schemas FILE` | Write a JSON Schema file for each exported class. |
+| `gkm-msp generate-rst FILE` | Generate RST definitions and cross-references. |
+| `gkm-msp update-schema-versions --check schema/example` | Report stale configured versions without editing sources. |
+| `gkm-msp update-schema-versions schema/example` | Update managed version segments in source IDs and references. |
 
 The build writes local classes under `json/` and `def/`. A profile such as
 `trial-profile-source.yaml` writes its own classes under `json/trial/` and
@@ -163,16 +164,16 @@ scripts, and CI jobs. Keep the same source paths and output redirections.
 
 | Existing command | New command |
 | --- | --- |
-| `jsy2js` | `gkm convert-yaml-to-json` |
-| `source2jsy` | `gkm generate-schema` |
-| `source2mergedjsy` | `gkm generate-merged-schema` |
-| `source2splitjs` | `gkm generate-split-schemas` |
-| `source2classes` | `gkm generate-classes` |
-| `y2t` | `gkm generate-rst` |
+| `jsy2js` | `gkm-msp convert-yaml-to-json` |
+| `source2jsy` | `gkm-msp generate-schema` |
+| `source2mergedjsy` | `gkm-msp generate-merged-schema` |
+| `source2splitjs` | `gkm-msp generate-split-schemas` |
+| `source2classes` | `gkm-msp generate-classes` |
+| `y2t` | `gkm-msp generate-rst` |
 
 If you tested the release tooling before this change, replace
-`source2updated` with `gkm update-schema-versions` and `gkm-release-prep`
-with `gkm prepare-release`.
+`source2updated` with `gkm-msp update-schema-versions` and `gkm-release-prep`
+with `gkm-msp prepare-release`.
 
 For Python imports under `ga4gh.gkm.metaschema`, replace `tools.source_proc`
 with `tools.schema_processor`. Each script module now matches its subcommand
@@ -211,8 +212,8 @@ For a product without an upstream submodule, validate locally, prepare the
 release, and inspect the changes.
 
 ```sh
-gkm prepare-release --version 1.1.0 --validate --fail-on-dirty
-gkm prepare-release --version 1.1.0 --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --validate --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --fail-on-dirty
 git status --short
 git diff
 ```

@@ -39,7 +39,7 @@ def product(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_validate_release_command(product: Path) -> None:
     """Validate a release through the installed command without editing the checkout."""
-    command = Path(sys.executable).parent / "gkm"
+    command = Path(sys.executable).parent / "gkm-msp"
     subprocess.run([command, "prepare-release", "--version", "1.1.0", "--validate", "--fail-on-dirty"], check=True)
 
     assert not git(product, "status", "--porcelain")

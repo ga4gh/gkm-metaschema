@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     :raises OSError: If a file cannot be read or replaced.
     :raises yaml.YAMLError: If an input contains invalid YAML.
     """
-    parser = argparse.ArgumentParser(prog="gkm update-schema-versions", description=__doc__)
+    parser = argparse.ArgumentParser(prog="gkm-msp update-schema-versions", description=__doc__)
     add_arguments(parser)
     return run(parser.parse_args(argv))
 
@@ -181,7 +181,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def cli(args: argparse.Namespace) -> None:
-    """Run gkm update-schema-versions and report input errors without a traceback.
+    """Run gkm-msp update-schema-versions and report input errors without a traceback.
 
     :param args: Parsed command options.
     :raises SystemExit: With the command status or a diagnostic message.

@@ -1,6 +1,6 @@
 # Release Preparation
 
-Use `gkm prepare-release` to update the product version, rebuild its artifacts,
+Use `gkm-msp prepare-release` to update the product version, rebuild its artifacts,
 and check the generated changes before committing a release.
 
 ## Before you start
@@ -15,7 +15,7 @@ dependency, this example uses the branch recorded in `.gitmodules`.
 
 ```shell
 git status --short
-gkm prepare-release --version 1.1.0 --use-current-upstream-branch --validate --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --use-current-upstream-branch --validate --fail-on-dirty
 ```
 
 Validation checks the local product, version input, checkout, and available
@@ -54,7 +54,7 @@ Provide `--upstream-branch` when the upstream branch should be changed or
 explicitly rewritten:
 
 ```shell
-gkm prepare-release --version 1.1.0 --upstream-branch 1.2.0-ballot.2026-07
+gkm-msp prepare-release --version 1.1.0 --upstream-branch 1.2.0-ballot.2026-07
 ```
 
 ### Keep the Current Upstream Branch
@@ -63,7 +63,7 @@ If the existing `.gitmodules` branch is already correct, provide
 `--use-current-upstream-branch` instead:
 
 ```shell
-gkm prepare-release --version 1.1.0 --use-current-upstream-branch
+gkm-msp prepare-release --version 1.1.0 --use-current-upstream-branch
 ```
 
 ### Release Workflow
@@ -72,7 +72,7 @@ Choose a local check or a release run. Only the release run changes the working 
 
 ```mermaid
 flowchart TD
-  Start[gkm prepare-release] --> Check{Validation only?}
+  Start[gkm-msp prepare-release] --> Check{Validation only?}
   Check -->|Yes| Local[Check local inputs and refs]
   Local --> Stop[Report plan without writing]
   Check -->|No| Upstream{Update upstream?}
@@ -94,7 +94,7 @@ For a downstream release with an upstream update, the steps are as follows.
    branch in `.gitmodules` if requested.
 4. Update the local product version and source YAML version references.
 5. Run `make clean`, then `make all` to regenerate artifacts.
-6. Verify source YAML references with `gkm update-schema-versions --check`.
+6. Verify source YAML references with `gkm-msp update-schema-versions --check`.
 
 ### Pin an Upstream Tag
 
@@ -102,7 +102,7 @@ To pin a specific upstream tag instead of using the highest reachable semantic v
 `--upstream-tag`:
 
 ```shell
-gkm prepare-release --version 1.1.0 --upstream-branch 1.2.0-ballot.2026-07 --upstream-tag v1.2.0-ballot.2026-07.1
+gkm-msp prepare-release --version 1.1.0 --upstream-branch 1.2.0-ballot.2026-07 --upstream-tag v1.2.0-ballot.2026-07.1
 ```
 
 `--upstream-tag` expects the exact Git tag name, including `v` when present.
@@ -117,7 +117,7 @@ If the imported product is already at the correct checkout and should not be
 updated, use `--skip-upstream`:
 
 ```shell
-gkm prepare-release --version 1.1.0 --skip-upstream
+gkm-msp prepare-release --version 1.1.0 --skip-upstream
 ```
 
 This leaves `.gitmodules` and the submodule checkout unchanged. The command
@@ -130,7 +130,7 @@ The first product in the release chain, such as `gkm-core`, has no upstream
 submodule. For those products, omit the upstream flags:
 
 ```shell
-gkm prepare-release --version 1.2.0
+gkm-msp prepare-release --version 1.2.0
 ```
 
 If `.gitmodules` is missing but a `schema/submodules` directory exists, release prep
@@ -143,7 +143,7 @@ To validate the product config, `.gitmodules` entry, submodule directory,
 branch, and resolved tag without changing files, add `--validate`:
 
 ```shell
-gkm prepare-release --validate --version 1.1.0 --upstream-branch 1.2.0-ballot.2026-07
+gkm-msp prepare-release --validate --version 1.1.0 --upstream-branch 1.2.0-ballot.2026-07
 ```
 
 The command prints the product, schema path, submodule branch/tag, and build
