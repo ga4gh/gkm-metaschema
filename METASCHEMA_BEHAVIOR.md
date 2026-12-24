@@ -18,6 +18,11 @@ when the processing rules change.
 
 ---
 
+For a visual overview, open the [processor diagram](docs/msp-explainer.html).
+For a version-managed build, see [product configuration](#12-product-configuration-and-imports),
+[version checks](#13-checking-and-updating-versions), and
+[release preparation](#14-local-release-preparation).
+
 ## 1. Class model
 
 Every entry under `$defs` is one of these kinds:
@@ -624,7 +629,6 @@ See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/cli.py).
   across the in-scope schemas, plus `y2t` rendering checks (e.g. the
   flattened `allOf` property table's handling of `false` narrowings and of a
   property several bases define).
-
 - [Configuration tests](tests/test_metaschema_config.py) check product discovery,
   version ownership, namespace rendering, and stale settings.
 - [Basic generation tests](tests/test_basic.py) check merged imports, protected
@@ -634,8 +638,12 @@ See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/cli.py).
   formatting preservation, invalid batches, and unsafe inputs.
 - [Release tests](tests/test_release_prep.py) use disposable Git repositories
   to verify tag selection, worktree checks, rebuilds, and failure handling.
+- [Product example tests](tests/test_product_examples.py) build both example
+  products with the documented templates and verify profile pruning.
 
-Run everything with `make test` (or `pytest tests/`).
+Install `python -m pip install -e '.[dev,tests]'` and run `make test` or
+`pytest tests/`. CI checks that tests leave tracked fixtures unchanged.
+Run `prek run --all-files` for formatting and repository checks.
 
 ---
 

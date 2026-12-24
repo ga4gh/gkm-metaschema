@@ -1,0 +1,12 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://w3id.org/ga4gh/schema/foundation-product/1.0.0/foundation-source.yaml"
+title: Foundation Product
+type: object
+$defs:
+  FoundationModel:
+    type: object
+    description: A record identified by the foundation product.
+    maturity: draft
+    properties:
+      identifier:
+        type: string

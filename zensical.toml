@@ -1,0 +1,72 @@
+[project]
+site_name = "GKM Metaschema Processor"
+site_description = "Documentation for the GA4GH Genomic Knowledge Standards Metaschema Processor."
+site_url = "https://ga4gh.github.io/gkm-metaschema/"
+repo_url = "https://github.com/ga4gh/gkm-metaschema"
+repo_name = "ga4gh/gkm-metaschema"
+extra_css = ["stylesheets/extra.css"]
+
+nav = [
+  { "Overview" = "index.md" },
+  { "How It Works" = [
+    { "Overview" = "schema-authoring/index.md" },
+    { "Source YAML and Generated Output" = "schema-authoring/source-and-output.md" },
+    { "Product Build Template" = "schema-authoring/product-build-template.md" },
+    { "Configuration" = "schema-authoring/configuration.md" },
+    { "References to Other Models" = "schema-authoring/references.md" },
+    { "Build and Review" = "schema-authoring/build-and-review.md" },
+    { "Frequently Asked Questions" = "schema-authoring/frequently-asked-questions.md" },
+  ] },
+  { "Release Management" = [
+    "release-management/index.md",
+    { "Release Preparation" = "release-management/release-prep.md" },
+    { "Troubleshooting" = "release-management/troubleshooting.md" },
+  ] },
+  { "Example Workflow" = [
+    { "Overview" = "example-workflow/index.md" },
+    { "Foundation Product" = "example-workflow/foundation-product.md" },
+    { "Dependent Product" = "example-workflow/dependent-product.md" },
+  ] },
+  { "Development" = [
+    "development/index.md",
+    { "Processor Internals" = "development/how-msp-works.md" },
+    { "Contributing" = "development/contributing.md" },
+  ] },
+]
+
+[project.theme]
+features = [
+  "content.code.copy",
+  "navigation.indexes",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.footer",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+toc.permalink = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

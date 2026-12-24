@@ -1,4 +1,5 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How the Metaschema Processor Works</title>
@@ -165,6 +166,30 @@
   }
   .foot b { color: var(--ink); }
   .foot .a { color: var(--accent); }
+  @media (max-width: 1100px) { .code { white-space: pre-wrap; } }
+  .stage, .rule { min-width: 0; overflow-wrap: anywhere; }
+  .release { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .release .rule { border-top: 3px solid var(--accent-fill); }
+  .release .rule:last-child { border-top-color: var(--pass); }
+  .release h4 { font-family: var(--mono); }
+  .example {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+    margin: 16px 0 0; padding: 14px 18px; background: var(--accent-soft);
+    border-radius: 10px; font-size: 14px;
+  }
+  .example code { font: 13px var(--mono); overflow-wrap: anywhere; }
+  .example strong { color: var(--accent); }
+  .rule code { overflow-wrap: anywhere; }
+  @media (max-width: 880px) {
+    .release { grid-template-columns: 1fr; }
+    .example { flex-direction: column; align-items: start; }
+  }
+  @media (max-width: 480px) {
+    .insight { display: block; }
+    .insight .mark { display: none; }
+    .field { flex-wrap: wrap; }
+    .foot { overflow-wrap: anywhere; }
+  }
 </style>
 
 <div class="wrap">
@@ -172,9 +197,9 @@
   <p class="eyebrow">GA4GH · Metaschema Processor</p>
   <h1>It's a <span class="hl">compiler</span> for your schema types</h1>
   <p class="deck">
-    You author schemas the DRY way — types that <code>inherit</code> from a base. The processor
-    <b>compiles</b> that source into <b>self-contained</b> JSON Schemas a plain validator can run,
-    <b>flattening</b> the inheritance so nothing has to resolve a hierarchy at runtime.
+    Define shared properties on a base class. MSP expands <code>inherits</code>,
+    resolves references, and writes JSON Schema and reStructuredText (RST)
+    so validators and readers can see each class’s complete set of fields.
   </p>
 
   <p class="rail-label"><span>The build pipeline</span></p>
@@ -185,7 +210,7 @@
     <div class="stage">
       <p class="tag">Source</p>
       <h3>What you write</h3>
-      <pre class="code"><span class="c"># *-source.yaml — DRY, with a base type</span>
+      <pre class="code"><span class="c"># Simplified source (field names)</span>
 <span class="t">Variation:</span>
   abstract: <span class="k">true</span>
   properties: [id, type,
@@ -193,7 +218,7 @@
 <span class="t">Allele:</span>
   inherits: <span class="k">Variation</span>
   properties: [location, state]</pre>
-      <p class="cap">Like classes with <em>extends</em> — declare inheritance once, don't repeat base members.</p>
+      <p class="cap">Use <em>inherits</em> to share fields. Specialize a field by reusing its name.</p>
     </div>
 
     <div class="arrow" aria-hidden="true">
@@ -209,7 +234,7 @@
         <div class="field base"><span class="dot"></span>digest, expressions<span class="src">inlined ← base</span></div>
         <div class="field own"><span class="dot"></span>location, state<span class="src">Allele</span></div>
       </div>
-      <p class="cap"><em>Inlines</em> base members first (order preserved), resolves every <code style="font-family:var(--mono)">$ref</code>, and injects boilerplate like <code style="font-family:var(--mono)">type: object</code>.</p>
+      <p class="cap"><em>Inlines</em> base members first (order preserved), resolves <code>$refCurie</code>, and supplies defaults such as <code style="font-family:var(--mono)">type: object</code>.</p>
     </div>
 
     <div class="arrow" aria-hidden="true">
@@ -224,57 +249,83 @@
         <div class="field base"><span class="dot"></span>id · type · digest · expressions<span class="src">base</span></div>
         <div class="field own"><span class="dot"></span>location · state<span class="src">own</span></div>
       </div>
-      <span class="seal">◆ self-contained · no hierarchy to resolve</span>
+      <span class="seal">◆ inherited fields included</span>
       <div class="outs">
-        <div class="out"><span class="ic">.json</span><span class="t"><b>JSON Schema</b> per type — the "bytecode" a validator runs</span></div>
-        <div class="out"><span class="ic">.rst</span><span class="t"><b>Reference docs</b> per type — generated, human-readable</span></div>
+        <div class="out"><span class="ic">json/</span><span class="t"><b>JSON Schema</b> for each exported class</span></div>
+        <div class="out"><span class="ic">def/</span><span class="t"><b>Reference docs</b> with links to related classes</span></div>
       </div>
     </div>
 
   </div>
 
-  <p class="rail-label"><span>The type-system guarantees it enforces</span></p>
+  <p class="rail-label"><span>How class constraints work</span></p>
 
   <div class="rules">
     <div class="rule">
-      <div class="n">GUARANTEE 01</div>
+      <div class="n">RULE 01</div>
       <h4>Base members come first</h4>
       <p>Inlining preserves declaration order: inherited fields lead, the subtype's own fields follow.</p>
       <span class="term">stable field order</span>
     </div>
     <div class="rule">
-      <div class="n">GUARANTEE 02</div>
+      <div class="n">RULE 02</div>
       <h4>Subtypes stay substitutable</h4>
       <p>A subtype may narrow or annotate a field, but can't change an inherited <code>name</code>, <code>type</code>, <code>const</code> or <code>default</code>.</p>
       <span class="term">liskov substitution</span>
     </div>
     <div class="rule">
-      <div class="n">GUARANTEE 03</div>
-      <h4>Concrete types are sealed</h4>
-      <p>Concrete schemas reject unknown fields — <code>additionalProperties:&nbsp;false</code>, or <code>unevaluatedProperties:&nbsp;false</code> when composed; abstract bases stay open.</p>
+      <div class="n">RULE 03</div>
+      <h4>Strict mode closes concrete types</h4>
+      <p>With <code>strict: true</code>, concrete objects reject extras via <code>additionalProperties</code>. Composed objects use <code>unevaluatedProperties</code>.</p>
       <span class="term">closed / open</span>
     </div>
     <div class="rule">
-      <div class="n">GUARANTEE 04</div>
-      <h4>Abstract types don't instantiate</h4>
-      <p>An <code>abstract</code> base compiles to its own schema, but nothing is built <em>as</em> one — subtypes reference it directly.</p>
-      <span class="term abs">abstract base</span>
+      <div class="n">RULE 04</div>
+      <h4>Abstract unions are optional</h4>
+      <p>References stay direct. On an abstract base, <code>sealed: true</code> derives a <code>oneOf</code> over concrete descendants in the same source.</p>
+      <span class="term abs">sealed hierarchy</span>
     </div>
   </div>
 
   <div class="insight">
-    <div class="mark" aria-hidden="true">⟿</div>
+    <div class="mark" aria-hidden="true">→</div>
     <div>
-      <p class="lede">The invariant that makes it safe</p>
-      <p class="big">Declare inheritance once — and the compiler guarantees every subtype's data
-        still validates against <b>its base type's schema</b>.</p>
+      <p class="lede">The substitution rule</p>
+      <p class="big">Every instance of a subtype should also validate against <b>its base type’s schema</b>.</p>
     </div>
   </div>
 
+  <p class="rail-label"><span>Optional product version management</span></p>
+  <div class="release">
+    <div class="rule">
+      <div class="n">01 · CONFIGURE</div>
+      <h4>metaschema.yaml</h4>
+      <p>Set the local version, imports, and namespace templates in
+      <code>schema/&lt;product&gt;/</code>. Each dependency supplies its own version.</p>
+    </div>
+    <div class="rule">
+      <div class="n">02 · CHECK</div>
+      <h4>source2updated --check</h4>
+      <p>Find stale IDs and references without writing files. Omit
+      <code>--check</code> to update managed version segments in source YAML.</p>
+    </div>
+    <div class="rule">
+      <div class="n">03 · PREPARE</div>
+      <h4>gkm-release-prep</h4>
+      <p>Validate locally with <code>--validate</code>. A release run can pin
+      an upstream tag, update sources, rebuild, and check the result for review.</p>
+    </div>
+  </div>
+  <div class="example">
+    <strong>VRS 2.2.0</strong>
+    <code>$refCurie: vrs:Variation</code>
+    <span aria-hidden="true">→</span>
+    <code>$ref: /ga4gh/schema/vrs/2.2.0/json/Variation</code>
+  </div>
   <p class="foot">
-    <b>Concretely:</b> <span class="a">→</span> <b>*-source.yaml</b> (JSON&nbsp;Schema&nbsp;2020‑12 + GKS conventions)
-    compiles to standalone <b>per-class JSON&nbsp;Schema</b> + <b>reStructuredText</b> docs.
-    "base type" = an <b>abstract</b> class · "substitutable" = a parent schema always validates a subclass instance (Liskov).
+    <b>Source-only builds</b> still use the imports and namespaces in each source.
+    <b>Profiles</b> write their own classes under json/&lt;profile&gt;/ and def/&lt;profile&gt;/.
+    Shared documentation stays in def/.
   </p>
-
 </div>
+</html>
