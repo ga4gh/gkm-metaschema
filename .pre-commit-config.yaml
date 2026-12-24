@@ -1,20 +1,34 @@
+minimum_prek_version: 0.6.2
 repos:
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0  # pre-commit-hooks version
+  - repo: builtin
     hooks:
       - id: check-added-large-files
-      - id: detect-private-key
-      - id: trailing-whitespace
-      - id: end-of-file-fixer
+        args: ["--maxkb=1500"]
       - id: check-merge-conflict
-      - id: detect-aws-credentials
-        args: [ --allow-missing-credentials ]
+      - id: check-case-conflict
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
       - id: mixed-line-ending
-        args: [ --fix=lf ]
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.10  # ruff version
+        args: [--fix=lf]
+      - id: check-toml
+      - id: check-json
+      - id: check-yaml
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
     hooks:
-      - id: ruff-format
+      - id: detect-aws-credentials
+        args: [--allow-missing-credentials]
+  # Use the Ruff version installed with the development extra.
+  - repo: local
+    hooks:
       - id: ruff-check
-        args: [ --fix, --exit-non-zero-on-fix ]
-minimum_pre_commit_version: 4.1.0
+        name: Ruff lint
+        language: system
+        entry: ruff check
+        types: [python]
+      - id: ruff-format
+        name: Ruff format
+        language: system
+        entry: ruff format --check
+        types: [python]

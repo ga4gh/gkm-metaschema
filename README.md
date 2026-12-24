@@ -67,7 +67,7 @@ version at [`docs/msp-explainer.html`](docs/msp-explainer.html)._
 
 ### Prerequisites
 
-* Python 3.12: We recommend using [pyenv](https://github.com/pyenv/pyenv).
+* Python 3.12, 3.13, or 3.14. The Makefile defaults to 3.12.
 
 ### Installation Steps
 
@@ -80,14 +80,16 @@ environment.
     source venv/3.12/bin/activate
 
 
-Set up `pre-commit` hooks:
+Install the Git hooks and check the repository with prek:
 
-    pre-commit install
+    prek install
+    prek run --all-files
 
 
 ### Testing
 
-To run the tests:
+For an existing virtual environment, install the tools with `python -m pip install -e ".[dev,tests]"`.
+Run the test suite with
 
     make test
 
