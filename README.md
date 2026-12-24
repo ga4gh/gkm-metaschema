@@ -149,14 +149,60 @@ Run `gkm --help` to list commands and `gkm prepare-release --help` for release o
 | `gkm update-schema-versions --check schema/example` | Report stale configured versions without editing sources. |
 | `gkm update-schema-versions schema/example` | Update managed version segments in source IDs and references. |
 
-Existing Makefiles can keep using `jsy2js`, `source2classes`, `source2jsy`,
-`source2mergedjsy`, `source2splitjs`, and `y2t`. Use `gkm` for new builds.
-
 The build writes local classes under `json/` and `def/`. A profile such as
 `trial-profile-source.yaml` writes its own classes under `json/trial/` and
 `def/trial/`. Top-level `def/` also contains imported classes and references
 from sibling sources. See the [worked example](docs/example-workflow/index.md)
 for a build you can run in a temporary directory.
+
+### Migrating to the unified CLI
+
+This release removes the standalone commands and their Python modules.
+Reinstall the package, then replace command names in Makefiles, shell
+scripts, and CI jobs. Keep the same source paths and output redirections.
+
+| Existing command | New command |
+| --- | --- |
+| `jsy2js` | `gkm convert-yaml-to-json` |
+| `source2jsy` | `gkm generate-schema` |
+| `source2mergedjsy` | `gkm generate-merged-schema` |
+| `source2splitjs` | `gkm generate-split-schemas` |
+| `source2classes` | `gkm generate-classes` |
+| `y2t` | `gkm generate-rst` |
+
+If you tested the release tooling before this change, replace
+`source2updated` with `gkm update-schema-versions` and `gkm-release-prep`
+with `gkm prepare-release`.
+
+For Python imports under `ga4gh.gkm.metaschema`, replace `tools.source_proc`
+with `tools.schema_processor`. Each script module now matches its subcommand
+with underscores in place of hyphens. For example, use
+`scripts.generate_split_schemas.write_split_schemas` in place of
+`scripts.source2splitjs.split_defs_to_js` and
+`scripts.generate_rst.flatten_all_of` in place of `scripts.y2t.flatten_allof`.
+
+<details>
+<summary>Renamed YamlSchemaProcessor methods</summary>
+
+| Previous method | Replacement |
+| --- | --- |
+| `build_inheritance_dicts` | `build_inheritance_maps` |
+| `merge_imported` | `merge_imported_schemas` |
+| `js_json_dump` | `write_schema_json` |
+| `js_yaml_dump` | `write_schema_yaml` |
+| `clean_for_js` | `remove_source_only_annotations` |
+| `process_property_tree_refs` | `process_property_references` |
+| `get_class_abs_path` | `get_absolute_class_path` |
+| `concretize_class_ref` | `concretize_class_reference` |
+| `class_is_subclass` | `is_subclass` |
+| `class_is_abstract` | `is_abstract_class` |
+| `class_is_container` | `is_container_class` |
+| `class_is_protected` | `is_protected_class` |
+| `class_is_ga4gh_identifiable` | `is_ga4gh_identifiable_class` |
+| `class_is_passthrough` | `is_passthrough_class` |
+| `class_is_primitive` | `is_primitive_class` |
+
+</details>
 
 ### Preparing a release
 

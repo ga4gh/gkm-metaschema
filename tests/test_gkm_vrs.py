@@ -903,9 +903,7 @@ def _copy_va_spec_data_tree(tmp_path):
 
 
 def _run_make(cwd):
-    """Run ``make`` in ``cwd`` with this venv's console scripts (source2classes,
-    source2splitjs, y2t) on PATH, matching how the real Makefile invokes them.
-    """
+    """Run the product Makefile with the active environment's gkm command."""
     env = os.environ.copy()
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     result = subprocess.run(["make"], cwd=cwd, env=env, capture_output=True, text=True)

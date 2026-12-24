@@ -1,4 +1,4 @@
-"""Exercise the installed GKM commands and compatibility entry points."""
+"""Exercise the installed GKM commands."""
 
 import json
 import shutil
@@ -6,10 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
-
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
 
 BIN = Path(sys.executable).parent
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -26,28 +23,25 @@ def test_command_help() -> None:
 
 
 def test_convert_yaml() -> None:
-    """Read standard input and preserve the legacy converter's JSON formatting."""
+    """Read standard input and write indented JSON."""
     document = "title: Example\n"
     result = subprocess.check_output([BIN / "gkm", "convert-yaml-to-json"], input=document, text=True)
 
-    assert json.loads(result) == {"title": "Example"}
-    assert result == subprocess.check_output([BIN / "jsy2js"], input=document, text=True)
+    assert result == json.dumps({"title": "Example"}, indent=3)
 
 
-@pytest.mark.parametrize(
-    ("command", "legacy"),
-    [
-        ("generate-schema", "source2jsy"),
-        ("generate-merged-schema", "source2mergedjsy"),
-        ("generate-classes", "source2classes"),
-    ],
-)
-def test_stdout_matches_legacy_command(command: str, legacy: str) -> None:
-    """Keep stdout compatible with product Makefiles that redirect it to a file."""
-    output = subprocess.check_output([BIN / "gkm", command, SOURCE])
+def test_generate_schema() -> None:
+    """Write processed YAML to standard output for a source-only build."""
+    output = subprocess.check_output([BIN / "gkm", "generate-schema", SOURCE])
 
-    assert output
-    assert output == subprocess.check_output([BIN / legacy, SOURCE])
+    assert "FoundationModel" in yaml.safe_load(output)["$defs"]
+
+
+def test_generate_classes() -> None:
+    """Write one exported class name per line for Makefile pruning."""
+    output = subprocess.check_output([BIN / "gkm", "generate-classes", SOURCE], text=True)
+
+    assert output == "FoundationModel\n"
 
 
 def test_merged_schema_includes_imports(tmp_path: Path) -> None:
@@ -75,11 +69,3 @@ def test_check_stale_source(tmp_path: Path) -> None:
 
     subprocess.run([*command, source], check=True)
     assert source.read_text() == SOURCE.read_text()
-
-
-def test_legacy_processor_api() -> None:
-    """Allow existing callers to load and query a class through the original import."""
-    processor = YamlSchemaProcessor(SOURCE)
-
-    assert not processor.class_is_abstract("FoundationModel")
-    assert processor.get_class_abs_path("FoundationModel", "json").endswith("/json/FoundationModel")

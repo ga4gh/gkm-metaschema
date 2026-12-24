@@ -1104,20 +1104,3 @@ class YamlSchemaProcessor:
         for child in children:
             out.update(self.concretize_class_reference(child))
         return out
-
-    # Preserve the processor API used by existing product builds.
-    build_inheritance_dicts = build_inheritance_maps
-    merge_imported = merge_imported_schemas
-    js_json_dump = write_schema_json
-    js_yaml_dump = write_schema_yaml
-    clean_for_js = remove_source_only_annotations
-    process_property_tree_refs = process_property_references
-    get_class_abs_path = get_absolute_class_path
-    concretize_class_ref = concretize_class_reference
-    class_is_subclass = is_subclass
-    class_is_abstract = is_abstract_class
-    class_is_container = is_container_class
-    class_is_protected = is_protected_class
-    class_is_ga4gh_identifiable = is_ga4gh_identifiable_class
-    class_is_passthrough = is_passthrough_class
-    class_is_primitive = is_primitive_class

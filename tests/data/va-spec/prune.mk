@@ -8,7 +8,7 @@ BUILD_DIR := build
 # json/XXX. def/ mirrors this split for a source's own classes (def/XXX for a
 # profile), but the shared top-level def/ ALSO holds the full transitive
 # import closure that any source in this folder pulls in -- rendered once,
-# unioned/deduplicated, by y2t -- so the top-level def/ is a regenerated
+# unioned/deduplicated, by gkm generate-rst -- so the top-level def/ is a regenerated
 # closure and is intentionally not pruned here (see the top-level README
 # note; `make clean` removes stale classes from it). Each profile's own
 # def/XXX, like its json/XXX, holds only that profile's own classes and is

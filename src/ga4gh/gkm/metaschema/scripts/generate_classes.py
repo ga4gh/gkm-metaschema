@@ -1,13 +1,8 @@
-#!/usr/bin/env python3
 """List exported class names."""
 
-import argparse
 from pathlib import Path
 
 from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
-
-parser = argparse.ArgumentParser()
-parser.add_argument("infile")
 
 
 def main(proc):
@@ -30,15 +25,3 @@ def generate(source_file: Path) -> None:
     """
     processor = YamlSchemaProcessor(source_file)
     main(processor)
-
-
-def cli() -> None:
-    """Run the legacy single-source command.
-
-    :raises SystemExit: For help or invalid arguments.
-    """
-    generate(Path(parser.parse_args().infile))
-
-
-if __name__ == "__main__":
-    cli()

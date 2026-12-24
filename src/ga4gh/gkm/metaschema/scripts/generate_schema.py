@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Print the processed schema as YAML."""
 
 import sys
@@ -16,17 +15,3 @@ def generate(source_file: Path) -> None:
     """
     processor = YamlSchemaProcessor(source_file)
     processor.write_schema_yaml(sys.stdout)
-
-
-def cli() -> None:
-    """Run the legacy single-source command.
-
-    :raises IndexError: If the source path is missing.
-    :raises OSError: If reading or writing fails.
-    :raises ValueError: If schema validation fails.
-    """
-    generate(Path(sys.argv[1]))
-
-
-if __name__ == "__main__":
-    cli()

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Convert YAML on standard input to JSON on standard output."""
 
 import json
@@ -15,7 +14,3 @@ def cli() -> None:
     """
     yaml_schema = yaml.load(sys.stdin, Loader=yaml.SafeLoader)
     json.dump(yaml_schema, sys.stdout, indent=3)
-
-
-if __name__ == "__main__":
-    cli()

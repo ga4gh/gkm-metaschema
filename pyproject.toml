@@ -53,12 +53,6 @@ Source = "https://github.com/ga4gh/gkm-metaschema"
 
 [project.scripts]
 gkm = "ga4gh.gkm.metaschema.cli:cli"
-jsy2js = "ga4gh.gkm.metaschema.scripts.convert_yaml_to_json:cli"
-source2jsy = "ga4gh.gkm.metaschema.scripts.generate_schema:cli"
-y2t = "ga4gh.gkm.metaschema.scripts.generate_rst:cli"
-source2mergedjsy = "ga4gh.gkm.metaschema.scripts.generate_merged_schema:cli"
-source2splitjs = "ga4gh.gkm.metaschema.scripts.generate_split_schemas:cli"
-source2classes = "ga4gh.gkm.metaschema.scripts.generate_classes:cli"
 
 [build-system]
 requires = ["setuptools>=65.3", "setuptools_scm>=8"]

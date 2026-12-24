@@ -1,8 +1,6 @@
-#!/usr/bin/env python3
 """Write RST definitions and cross-references."""
 
 import os
-import sys
 from io import TextIOWrapper
 from pathlib import Path
 
@@ -1029,17 +1027,3 @@ def generate(source_file: Path) -> None:
     if processor.defs is None:
         return
     main(processor)
-
-
-def cli() -> None:
-    """Run the legacy single-source command.
-
-    :raises IndexError: If the source path is missing.
-    :raises OSError: If reading or writing fails.
-    :raises ValueError: If schema validation fails.
-    """
-    generate(Path(sys.argv[1]))
-
-
-if __name__ == "__main__":
-    cli()
