@@ -1,0 +1,127 @@
+"""Resolve one immediate upstream product to a reachable Git release tag."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import semver
+
+
+def git(repo: Path, *args: str) -> str:
+    """Run Git in a product or submodule checkout.
+
+    :param repo: Working directory.
+    :param args: Git subcommand and arguments.
+    :return: Standard output without the final newline.
+    :raises subprocess.CalledProcessError: If Git exits unsuccessfully.
+    :raises OSError: If the command cannot start.
+    """
+    return subprocess.run(["git", *args], cwd=repo, check=True, text=True, stdout=subprocess.PIPE).stdout.rstrip("\n")
+
+
+def check_worktree(repo: Path, fail_on_dirty: bool) -> None:
+    """Report staged, unstaged, and untracked changes before a release.
+
+    :param repo: Working tree to inspect.
+    :param fail_on_dirty: Stop if changes are present.
+    :raises ValueError: If a clean checkout was requested and changes exist.
+    :raises subprocess.CalledProcessError: If Git cannot inspect the checkout.
+    """
+    if not git(repo, "status", "--porcelain"):
+        return
+
+    message = f"Uncommitted changes in {repo}"
+    if fail_on_dirty:
+        raise ValueError(message)
+    print(f"Warning: {message}", file=sys.stderr)
+
+
+def select_tag(tags: list[str], requested: str | None) -> str:
+    """Select an exact tag or the highest semantic version reachable from a branch.
+
+    :param tags: Tag names reported by Git for the selected branch.
+    :param requested: Optional exact tag name, including any leading v.
+    :return: Original Git tag name.
+    :raises ValueError: If the requested tag is unreachable or no version tag exists.
+    """
+    if requested is not None:
+        if requested not in tags:
+            raise ValueError(f"Tag {requested!r} is not reachable from the selected upstream branch")
+        return requested
+
+    # Lexical sorting places v1.9.0 after v1.10.0. Keep the original spelling
+    # for checkout while comparing the versions, including ballot prereleases.
+    candidates = [
+        (semver.Version.parse(tag.removeprefix("v")), tag)
+        for tag in tags
+        if semver.Version.is_valid(tag.removeprefix("v"))
+    ]
+    if not candidates:
+        raise ValueError("No semantic version tags reachable from the selected upstream branch")
+    return max(candidates)[1]
+
+
+def prepare_upstream(
+    repo: Path,
+    branch: str | None,
+    current: bool,
+    tag: str | None,
+    validate: bool,
+    fail_on_dirty: bool,
+) -> None:
+    """Resolve an upstream release and optionally check it out without staging changes.
+
+    :param repo: Product repository root.
+    :param branch: New upstream tracking branch, if supplied.
+    :param current: Use the branch already recorded in .gitmodules.
+    :param tag: Exact tag to select, or None to select the highest release.
+    :param validate: Use only local refs and leave both working trees unchanged.
+    :param fail_on_dirty: Require the upstream worktree to be clean.
+    :raises ValueError: If the dependency, branch, or tag is missing or ambiguous.
+    :raises subprocess.CalledProcessError: If a Git operation fails.
+    :raises OSError: If the checkout cannot be accessed.
+    """
+    manifest = repo / ".gitmodules"
+    if not manifest.exists():
+        if branch or current or tag or (repo / "schema/submodules").is_dir():
+            raise ValueError("Expected .gitmodules for the upstream product")
+        return
+
+    if not (branch or current):
+        raise ValueError("Choose --upstream-branch, --use-current-upstream-branch, or --skip-upstream")
+
+    entries = git(repo, "config", "--file", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$").splitlines()
+    if len(entries) != 1:
+        raise ValueError("Expected exactly one immediate upstream submodule")
+    key, path = entries[0].split(" ", 1)
+    branch_key = key.removesuffix(".path") + ".branch"
+    selected = git(repo, "config", "--file", ".gitmodules", "--get", branch_key) if current else branch
+    git(repo, "check-ref-format", f"refs/heads/{selected}")
+
+    upstream = (repo / path).resolve()
+    if not upstream.is_relative_to(repo) or upstream == repo:
+        raise ValueError(f"Invalid submodule path: {path}")
+    # Git may leave an empty directory for an uninitialized submodule. Running
+    # git there would otherwise operate on the parent product repository.
+    if not (upstream / ".git").exists():
+        if validate:
+            raise ValueError(f"Initialize upstream submodule {path} before validation")
+        git(repo, "submodule", "update", "--init", "--", path)
+    if not (upstream / ".git").exists() or Path(git(upstream, "rev-parse", "--show-toplevel")).resolve() != upstream:
+        raise ValueError(f"Expected a Git checkout at {upstream}")
+
+    check_worktree(upstream, fail_on_dirty)
+    ref = f"refs/remotes/origin/{selected}"
+    if not validate:
+        git(upstream, "fetch", "--tags", "origin", f"refs/heads/{selected}:{ref}")
+
+    tags = git(upstream, "tag", "--merged", ref).splitlines()
+    resolved = select_tag(tags, tag)
+    print(f"Upstream {path}: {selected} at {resolved}")
+    if validate:
+        return
+
+    # Use the full tag ref so a branch with the same name cannot win.
+    git(upstream, "checkout", "--detach", f"refs/tags/{resolved}")
+    if not current:
+        git(repo, "config", "--file", ".gitmodules", branch_key, selected)
