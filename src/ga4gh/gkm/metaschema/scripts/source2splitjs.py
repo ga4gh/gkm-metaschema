@@ -73,8 +73,12 @@ def _redirect_refs(obj: object, dest_path: Path, root_proc: YamlSchemaProcessor,
             continue
 
         ref, fragment, class_name = _parse_ref(value, dest_path)
+        # The source that owns the target determines its export path. A profile
+        # can reference a base class outside its own subdirectory.
         owner = _import_owner(root_proc, class_name) if ref else root_proc
 
+        # Protected classes live inside their owner's file. Only references
+        # from that file can use a bare fragment such as #/$defs/Detail.
         if not ref and owner.class_is_protected(class_name):
             if owner.raw_defs[class_name]["protectedClassOf"] == dest_path.name:
                 obj[key] = f"#{fragment}"

@@ -28,12 +28,14 @@ def test_se_not_passthrough(vrs_processor):
 
 def test_class_is_subclass(vrs_processor):
     """Recognize Allele as a Variation outside the Location hierarchy."""
+    # Allele inherits directly from Variation. Location is an unrelated hierarchy.
     assert vrs_processor.class_is_subclass("Allele", "Variation")
     assert not vrs_processor.class_is_subclass("Allele", "Location")
 
 
 def test_yaml_round_trip(vrs_processor):
     """Preserve the processed schema through YAML serialization."""
+    # Round-trip in memory so the test never rewrites the VRS fixture.
     output = io.StringIO()
 
     vrs_processor.js_yaml_dump(output)

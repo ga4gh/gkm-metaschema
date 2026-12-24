@@ -69,6 +69,8 @@ def compose_property(base: dict | bool, override: dict | bool) -> dict | bool:
     :param override: Additional constraint on the same property.
     :return: The effective schema used to check for lost alternatives.
     """
+    # In allOf, false forbids every value and true adds no constraint.
+    # The same rule applies to array items at any nesting depth.
     if base is False or override is False:
         return False
     if not isinstance(override, dict):

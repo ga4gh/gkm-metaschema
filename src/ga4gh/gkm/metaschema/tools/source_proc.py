@@ -649,6 +649,9 @@ class YamlSchemaProcessor:
         :param schema_class: Class name to include in the warning.
         :param raw_class_def: Unprocessed class definition to inspect.
         """
+        # Inheritance merges overrides into one property. With allOf the base
+        # and local schemas stay separate, so a valid local restriction can
+        # silently rule out iriReference even when the base still allows it.
         base_props: dict = {}
         local_overrides: dict = {}
         for member in raw_class_def.get("allOf", []):
