@@ -30,7 +30,8 @@ keywords = [
 requires-python = ">=3.12"
 dependencies = [
     "pyyaml",
-    "Jinja2"
+    "Jinja2",
+    "semver>=3,<4"
 ]
 dynamic = ["version"]
 
@@ -52,6 +53,7 @@ Source = "https://github.com/ga4gh/gkm-metaschema"
 [tool.setuptools_scm]
 
 [project.scripts]
+gkm-release-prep = "ga4gh.gkm.metaschema.tools.release_prep.cli:cli"
 source2updated = "ga4gh.gkm.metaschema.tools.release_prep.schema_versions:cli"
 jsy2js = "ga4gh.gkm.metaschema.scripts.jsy2js:cli"
 source2jsy = "ga4gh.gkm.metaschema.scripts.source2jsy:cli"
