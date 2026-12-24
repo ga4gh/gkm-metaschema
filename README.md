@@ -136,16 +136,21 @@ locations shown above. Run `make -C schema all` from the product root.
 The templates use the product config and update managed source versions
 before generation. To inspect changes first, run the read-only check below.
 
+Run `gkm --help` to list commands and `gkm prepare-release --help` for release options.
+
 | Command | Result |
 | --- | --- |
-| `jsy2js < FILE` | Convert a YAML document on standard input to JSON. |
-| `source2classes FILE` | List exported classes. |
-| `source2jsy FILE` | Print the processed schema as YAML. |
-| `source2mergedjsy FILE` | Print YAML with imported definitions merged into the source. |
-| `source2splitjs FILE` | Write a JSON Schema file for each exported class. |
-| `y2t FILE` | Generate RST definitions and cross-references. |
-| `source2updated --check schema/example` | Report stale configured versions without editing sources. |
-| `source2updated schema/example` | Update managed version segments in source IDs and references. |
+| `gkm convert-yaml-to-json < FILE` | Convert a YAML document on standard input to JSON. |
+| `gkm generate-classes FILE` | List exported classes. |
+| `gkm generate-schema FILE` | Print the processed schema as YAML. |
+| `gkm generate-merged-schema FILE` | Print YAML with imported definitions merged into the source. |
+| `gkm generate-split-schemas FILE` | Write a JSON Schema file for each exported class. |
+| `gkm generate-rst FILE` | Generate RST definitions and cross-references. |
+| `gkm update-schema-versions --check schema/example` | Report stale configured versions without editing sources. |
+| `gkm update-schema-versions schema/example` | Update managed version segments in source IDs and references. |
+
+Existing Makefiles can keep using `jsy2js`, `source2classes`, `source2jsy`,
+`source2mergedjsy`, `source2splitjs`, and `y2t`. Use `gkm` for new builds.
 
 The build writes local classes under `json/` and `def/`. A profile such as
 `trial-profile-source.yaml` writes its own classes under `json/trial/` and
@@ -160,8 +165,8 @@ For a product without an upstream submodule, validate locally, prepare the
 release, and inspect the changes.
 
 ```sh
-gkm-release-prep --version 1.1.0 --validate --fail-on-dirty
-gkm-release-prep --version 1.1.0 --fail-on-dirty
+gkm prepare-release --version 1.1.0 --validate --fail-on-dirty
+gkm prepare-release --version 1.1.0 --fail-on-dirty
 git status --short
 git diff
 ```

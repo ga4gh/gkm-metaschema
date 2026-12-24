@@ -10,8 +10,8 @@ import warnings
 import pytest
 import yaml
 
-from ga4gh.gkm.metaschema.scripts.source2splitjs import split_defs_to_js
-from ga4gh.gkm.metaschema.tools.source_proc import LostIriReferenceWarning, YamlSchemaProcessor
+from ga4gh.gkm.metaschema.scripts.generate_split_schemas import write_split_schemas
+from ga4gh.gkm.metaschema.tools.schema_processor import LostIriReferenceWarning, YamlSchemaProcessor
 
 
 def _build_parent_child(tmp_path, parent_type_prop, child_type_prop):
@@ -102,10 +102,10 @@ def test_class_predicates(
     container: bool,
     ga4gh_identifiable: bool,
 ) -> None:
-    assert vrs_processor.class_is_abstract(cls) is abstract
-    assert vrs_processor.class_is_primitive(cls) is primitive
-    assert vrs_processor.class_is_container(cls) is container
-    assert vrs_processor.class_is_ga4gh_identifiable(cls) is ga4gh_identifiable
+    assert vrs_processor.is_abstract_class(cls) is abstract
+    assert vrs_processor.is_primitive_class(cls) is primitive
+    assert vrs_processor.is_container_class(cls) is container
+    assert vrs_processor.is_ga4gh_identifiable_class(cls) is ga4gh_identifiable
 
 
 def test_abstract_class_is_left_open(vrs_processor: YamlSchemaProcessor) -> None:
@@ -193,7 +193,7 @@ def test_composition_refcuries_are_resolved(recipes_processor: YamlSchemaProcess
     """$refCurie values nested inside a class-level allOf/anyOf/oneOf must be
     resolved to real $refs. Concrete (non-container) composed classes such as
     GeneFusion carry $refCurie deep inside their allOf; ref resolution must not
-    be gated on class_is_container(), or these leak unresolved into the emitted
+    be gated on is_container_class(), or these leak unresolved into the emitted
     schema (a validator silently ignores the unknown $refCurie keyword).
     """
     import json
@@ -283,7 +283,7 @@ def test_merge_rejects_duplicate_classes(tmp_path):
     proc = YamlSchemaProcessor(root)
 
     with pytest.raises(ValueError, match="refs-source.yaml defines duplicate classes: Main, Other"):
-        proc.merge_imported()
+        proc.merge_imported_schemas()
 
 
 def test_merge_rejects_non_definition_ref(tmp_path):
@@ -291,7 +291,7 @@ def test_merge_rejects_non_definition_ref(tmp_path):
     proc = _build_ref_schema(tmp_path, "#/properties/other")
 
     with pytest.raises(ValueError, match="local .*#/properties/other"):
-        proc.merge_imported()
+        proc.merge_imported_schemas()
 
 
 def test_split_rejects_invalid_fragment(tmp_path):
@@ -299,7 +299,7 @@ def test_split_rejects_invalid_fragment(tmp_path):
     proc = _build_ref_schema(tmp_path, "#/properties/other")
 
     with pytest.raises(ValueError, match="#/properties/other.*Main"):
-        split_defs_to_js(proc)
+        write_split_schemas(proc)
 
 
 def test_bare_ref_is_rejected(tmp_path):
@@ -439,16 +439,16 @@ def test_sealed_with_only_abstract_descendants_is_rejected(tmp_path):
 
 
 def test_sealed_resolution_is_idempotent_across_reprocessing(tmp_path):
-    """_resolve_sealed_classes runs again whenever _init_from_raw does (e.g.
-    merge_imported() re-derives processed_schema/for_js after merging in
+    """_resolve_sealed_classes runs again whenever _initialize_from_raw_schema does (e.g.
+    merge_imported_schemas() re-derives processed_schema/for_js after merging in
     every import's raw_defs). A sealed class already resolved in an earlier
     pass must not trip the "already has oneOf" conflict guard against its
     own previously-derived oneOf -- regression test for a real bug where
-    merge_imported() raised on every sealed class.
+    merge_imported_schemas() raised on every sealed class.
     """
     proc = _build_sealed_schema(tmp_path, _SHAPE_HIERARCHY)
     before = proc.for_js["$defs"]["Shape"]["oneOf"]
-    proc.merge_imported()  # re-invokes _init_from_raw on the same instance
+    proc.merge_imported_schemas()  # re-invokes _initialize_from_raw_schema on the same instance
     after = proc.for_js["$defs"]["Shape"]["oneOf"]
     assert after == before == [{"$ref": "#/$defs/Circle"}, {"$ref": "#/$defs/Square"}]
 

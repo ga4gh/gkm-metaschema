@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
 
 DATA = Path(__file__).parent / "data"
 

@@ -7,17 +7,17 @@ from pathlib import Path
 
 import yaml
 
-from ga4gh.gkm.metaschema.tools.config import (
+from ga4gh.gkm.metaschema.tools.product_config import (
     ALLOWED_CONFIG_KEYS,
     SCHEMA_URL_RE,
     find_metaschema_config,
     load_imported_versions,
     load_metaschema_config,
 )
-from ga4gh.gkm.metaschema.tools.release_prep.files import write_text_atomically
+from ga4gh.gkm.metaschema.tools.release_prep.file_operations import write_text_atomically
 
 
-def _references(node: yaml.Node, seen: set[int]) -> Iterator[tuple[str, yaml.ScalarNode]]:
+def _iter_schema_references(node: yaml.Node, seen: set[int]) -> Iterator[tuple[str, yaml.ScalarNode]]:
     """Yield schema ID and reference values once, including values inside arrays.
 
     :param node: YAML subtree to inspect.
@@ -30,16 +30,16 @@ def _references(node: yaml.Node, seen: set[int]) -> Iterator[tuple[str, yaml.Sca
 
     if isinstance(node, yaml.SequenceNode):
         for item in node.value:
-            yield from _references(item, seen)
+            yield from _iter_schema_references(item, seen)
     elif isinstance(node, yaml.MappingNode):
         for key, value in node.value:
             if key.value in ("$id", "$ref") and isinstance(value, yaml.ScalarNode):
                 yield key.value, value
             else:
-                yield from _references(value, seen)
+                yield from _iter_schema_references(value, seen)
 
 
-def _plan(file: Path, check: bool, strict: bool) -> tuple[str | None, bool]:
+def _plan_version_updates(file: Path, check: bool, strict: bool) -> tuple[str | None, bool]:
     """Collect version edits and report policy violations for one source.
 
     :param file: Source YAML path.
@@ -75,7 +75,7 @@ def _plan(file: Path, check: bool, strict: bool) -> tuple[str | None, bool]:
             failed = True
 
     edits = {}
-    for field, node in _references(root, set()):
+    for field, node in _iter_schema_references(root, set()):
         match = SCHEMA_URL_RE.match(node.value)
         if not match or match["spec"] not in versions:
             continue
@@ -115,6 +115,16 @@ def _plan(file: Path, check: bool, strict: bool) -> tuple[str | None, bool]:
     return text, failed
 
 
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register command options for standalone and unified parsing.
+
+    :param parser: Parser for this command.
+    """
+    parser.add_argument("paths", nargs="+", type=Path, help="Source YAML file or directory to scan recursively")
+    parser.add_argument("--check", action="store_true", help="Report stale versions without writing files")
+    parser.add_argument("--disallow-versioned-refs", action="store_true", help="Require CURIEs for managed imports")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Check all inputs before replacing any changed files.
 
@@ -125,12 +135,21 @@ def main(argv: list[str] | None = None) -> int:
     :raises OSError: If a file cannot be read or replaced.
     :raises yaml.YAMLError: If an input contains invalid YAML.
     """
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="+", type=Path, help="Source YAML file or directory to scan recursively")
-    parser.add_argument("--check", action="store_true", help="Report stale versions without writing files")
-    parser.add_argument("--disallow-versioned-refs", action="store_true", help="Require CURIEs for managed imports")
-    args = parser.parse_args(argv)
+    parser = argparse.ArgumentParser(prog="gkm update-schema-versions", description=__doc__)
+    add_arguments(parser)
+    return run(parser.parse_args(argv))
 
+
+def run(args: argparse.Namespace) -> int:
+    """Check all inputs before replacing any changed files.
+
+    :param args: Parsed command options.
+    :return: Zero on success or one for stale versions in check mode or policy violations.
+    :raises ValueError: If a source or configuration is missing or invalid.
+    :raises TypeError: If a configuration section has the wrong type.
+    :raises OSError: If a file cannot be read or replaced.
+    :raises yaml.YAMLError: If an input contains invalid YAML.
+    """
     files = set()
     for path in args.paths:
         if path.is_symlink():
@@ -148,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     for file in sorted(files):
         if file.is_symlink() or not file.is_file():
             raise ValueError(f"Expected a regular source file: {file}")
-        text, errors = _plan(file, args.check, args.disallow_versioned_refs)
+        text, errors = _plan_version_updates(file, args.check, args.disallow_versioned_refs)
         failed |= errors
         if text is not None:
             updates[file] = text
@@ -161,13 +180,14 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def cli() -> None:
-    """Run source2updated and report input errors without a traceback.
+def cli(args: argparse.Namespace) -> None:
+    """Run gkm update-schema-versions and report input errors without a traceback.
 
+    :param args: Parsed command options.
     :raises SystemExit: With the command status or a diagnostic message.
     """
     try:
-        raise SystemExit(main())
+        raise SystemExit(run(args))
     except yaml.YAMLError as error:
         raise SystemExit("Invalid YAML. Check the source and product config.") from error
     except (OSError, ValueError, TypeError) as error:

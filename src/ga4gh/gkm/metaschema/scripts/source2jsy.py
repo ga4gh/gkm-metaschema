@@ -1,16 +1,10 @@
-#!/usr/bin/env python3
+"""Compatibility imports for generate_schema."""
 
-import pathlib
-import sys
+from ga4gh.gkm.metaschema.scripts.generate_schema import (
+    cli,
+)
 
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
-
-
-def cli():
-    source_file = pathlib.Path(sys.argv[1])
-    p = YamlSchemaProcessor(source_file)
-    p.js_yaml_dump(sys.stdout)
-
+__all__ = ["cli"]
 
 if __name__ == "__main__":
     cli()

@@ -51,7 +51,7 @@ class StaleSchemaVersion:
     expected_version: str
 
 
-def get_expected_metaschema_config_fp(start_fp: Path) -> Path:
+def get_metaschema_config_path(start_fp: Path) -> Path:
     """Get the single metaschema config path expected for a source path.
 
     Example:
@@ -140,7 +140,7 @@ def find_metaschema_config(start_fp: Path) -> Path | None:
     """
     resolved_start_fp = start_fp.resolve()
     start_dir = resolved_start_fp if resolved_start_fp.is_dir() else resolved_start_fp.parent
-    config_fp = get_expected_metaschema_config_fp(start_fp)
+    config_fp = get_metaschema_config_path(start_fp)
     product_dir = config_fp.parent
 
     # A path outside a product schema directory should not accidentally claim a
@@ -247,7 +247,7 @@ def render_namespaces(namespaces: dict[str, str], versions: dict[str, str]) -> d
     """
     rendered: dict[str, str] = {}
     for key, value in namespaces.items():
-        spec = _get_schema_url_spec(value) or key
+        spec = _extract_spec_name_from_url(value) or key
         version = versions.get(key, versions.get(spec))
         if "{version}" in value and version is None:
             msg = f"namespace {key} uses {{version}} but no version is configured for {spec}"
@@ -269,7 +269,7 @@ def render_namespaces(namespaces: dict[str, str], versions: dict[str, str]) -> d
     return rendered
 
 
-def _get_schema_url_spec(text: str) -> str | None:
+def _extract_spec_name_from_url(text: str) -> str | None:
     """Get the spec name from the first GA4GH schema URL in text.
 
     :param text: Text that may contain a GA4GH schema URL.

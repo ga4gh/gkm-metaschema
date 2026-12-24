@@ -20,7 +20,7 @@ def ref_or_curie_target(node: object) -> str | None:
     return name.rsplit(":", 1)[-1] or None  # strip a CURIE namespace prefix
 
 
-def schema_offers_irireference(node: object) -> bool:
+def supports_iri_reference(node: object) -> bool:
     """Search nested alternatives and array items for iriReference.
 
     :param node: Property schema to inspect.
@@ -29,9 +29,9 @@ def schema_offers_irireference(node: object) -> bool:
     if isinstance(node, dict):
         if ref_or_curie_target(node) == "iriReference":
             return True
-        return any(schema_offers_irireference(v) for v in node.values())
+        return any(supports_iri_reference(v) for v in node.values())
     if isinstance(node, list):
-        return any(schema_offers_irireference(item) for item in node)
+        return any(supports_iri_reference(item) for item in node)
     return False
 
 

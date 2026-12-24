@@ -1,25 +1,12 @@
-#!/usr/bin/env python3
-import argparse
-from pathlib import Path
+"""Compatibility imports for generate_classes."""
 
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.scripts.generate_classes import (
+    cli,
+    main,
+    parser,
+)
 
-parser = argparse.ArgumentParser()
-parser.add_argument("infile")
-
-
-def main(proc):
-    for cls in proc.processed_classes:
-        if proc.class_is_protected(cls):
-            continue
-        print(cls)
-
-
-def cli():
-    args = parser.parse_args()
-    p = YamlSchemaProcessor(Path(args.infile))
-    main(p)
-
+__all__ = ["parser", "cli", "main"]
 
 if __name__ == "__main__":
     cli()

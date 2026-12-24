@@ -10,11 +10,11 @@ the product directory. Do not create nested `metaschema.yaml` files.
 
 The concrete version in a product source `$id` must match the product version
 in `metaschema.yaml`. Update the product version through `metaschema.yaml`,
-then run the schema build or `source2updated` to update source URL segments.
+then run the schema build or `gkm update-schema-versions` to update source URL segments.
 
 ## Hard-Coded Versioned `$ref`
 
-`source2updated --disallow-versioned-refs` rejects versioned GA4GH `$ref` URLs
+`gkm update-schema-versions --disallow-versioned-refs` rejects versioned GA4GH `$ref` URLs
 in source YAML. Replace them with a `$refCurie` and define the required alias in
 the product's `metaschema.yaml` `namespaces` section. Add an `imports` entry
 when MSP also needs the upstream definition.
@@ -29,7 +29,7 @@ CURIE or template, report it as an MSP bug with a minimal source fixture.
 
 ## Release Prep Cannot Find a Submodule, Branch, or Tag
 
-Run `gkm-release-prep` from the product repository root. For downstream
+Run `gkm prepare-release` from the product repository root. For downstream
 products, ensure `.gitmodules` has one immediate upstream entry and the
 submodule is available remotely. Pass `--upstream-branch` to select a branch,
 or `--use-current-upstream-branch` to confirm the branch already configured in

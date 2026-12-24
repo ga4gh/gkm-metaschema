@@ -1,15 +1,10 @@
-#!/usr/bin/env python3
+"""Compatibility imports for convert_yaml_to_json."""
 
-import json
-import sys
+from ga4gh.gkm.metaschema.scripts.convert_yaml_to_json import (
+    cli,
+)
 
-import yaml
-
-
-def cli():
-    yaml_schema = yaml.load(sys.stdin, Loader=yaml.SafeLoader)
-    json.dump(yaml_schema, sys.stdout, indent=3)
-
+__all__ = ["cli"]
 
 if __name__ == "__main__":
     cli()

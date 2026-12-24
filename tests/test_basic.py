@@ -8,29 +8,29 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ga4gh.gkm.metaschema.scripts.source2classes import main as s2c
-from ga4gh.gkm.metaschema.scripts.source2splitjs import split_defs_to_js
-from ga4gh.gkm.metaschema.scripts.y2t import main as y2t
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.scripts.generate_classes import main as generate_classes
+from ga4gh.gkm.metaschema.scripts.generate_rst import main as generate_rst
+from ga4gh.gkm.metaschema.scripts.generate_split_schemas import write_split_schemas
+from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
 
 root = Path(__file__).parent
 
 
 def test_mv_is_passthrough(vrs_processor):
     """Treat MolecularVariation as a passthrough class."""
-    assert vrs_processor.class_is_passthrough("MolecularVariation")
+    assert vrs_processor.is_passthrough_class("MolecularVariation")
 
 
 def test_se_not_passthrough(vrs_processor):
     """Keep SequenceExpression as a distinct class."""
-    assert not vrs_processor.class_is_passthrough("SequenceExpression")
+    assert not vrs_processor.is_passthrough_class("SequenceExpression")
 
 
 def test_class_is_subclass(vrs_processor):
     """Recognize Allele as a Variation outside the Location hierarchy."""
     # Allele inherits directly from Variation. Location is an unrelated hierarchy.
-    assert vrs_processor.class_is_subclass("Allele", "Variation")
-    assert not vrs_processor.class_is_subclass("Allele", "Location")
+    assert vrs_processor.is_subclass("Allele", "Variation")
+    assert not vrs_processor.is_subclass("Allele", "Location")
 
 
 def test_yaml_round_trip(vrs_processor):
@@ -38,7 +38,7 @@ def test_yaml_round_trip(vrs_processor):
     # Round-trip in memory so the test never rewrites the VRS fixture.
     output = io.StringIO()
 
-    vrs_processor.js_yaml_dump(output)
+    vrs_processor.write_schema_yaml(output)
 
     assert yaml.safe_load(output.getvalue()) == vrs_processor.for_js
 
@@ -47,7 +47,7 @@ def test_merge_includes_imported_classes():
     """Include both local and imported classes in merged VRS output."""
     proc = YamlSchemaProcessor(root / "data/vrs/vrs-source.yaml")
 
-    proc.merge_imported()
+    proc.merge_imported_schemas()
 
     assert {"Allele", "Coding"} <= proc.for_js["$defs"].keys()
 
@@ -55,11 +55,11 @@ def test_merge_includes_imported_classes():
 def test_merged_create_diamond_import():
     """``recipes-source.yaml`` imports cat-vrs (which imports gkm-core + vrs)
     *and* gkm-core/vrs directly -- gkm-core is reached via two different
-    routes (a diamond). ``merge_imported()`` must flatten this without
+    routes (a diamond). ``merge_imported_schemas()`` must flatten this without
     raising, with no unresolved curie leaking and every $ref made local.
     """
     p = YamlSchemaProcessor(root / "data/catvrs/recipes-source.yaml")
-    p.merge_imported()
+    p.merge_imported_schemas()
 
     # gkm-core, reached via two different import paths, is merged exactly
     # once (a dict key can't duplicate; this just confirms it made it in).
@@ -76,7 +76,7 @@ def test_merged_create_diamond_import():
 
 def test_class_listing(vrs_processor, capsys):
     """List both concrete and abstract VRS classes."""
-    s2c(vrs_processor)
+    generate_classes(vrs_processor)
 
     names = capsys.readouterr().out.splitlines()
     assert "Allele" in names
@@ -107,7 +107,7 @@ $defs:
     )
     proc = YamlSchemaProcessor(source)
 
-    split_defs_to_js(proc)
+    write_split_schemas(proc)
 
     assert {path.name for path in proc.json_fp.iterdir()} == {"Owner"}
     owner = json.loads((proc.json_fp / "Owner").read_text())
@@ -121,7 +121,7 @@ def test_docs_create(tmp_path):
     expected = proc.def_fp / "Allele.rst"
     proc.def_fp = tmp_path
 
-    y2t(proc)
+    generate_rst(proc)
 
     assert (tmp_path / "Allele.rst").read_bytes() == expected.read_bytes()
 

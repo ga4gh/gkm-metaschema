@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ga4gh.gkm.metaschema.tools.release_prep.schema_versions import (
+from ga4gh.gkm.metaschema.tools.release_prep.update_schema_versions import (
     main as update_schema_versions,
 )
 

@@ -35,9 +35,9 @@ complete inherited definitions and concrete references.
 
 The source-processing scripts use the processed model to produce output:
 
-* `source2splitjs` writes one JSON Schema artifact per exported class.
-* `y2t` writes RST definition artifacts.
-* `source2classes` writes the class list used by product builds.
+* `gkm generate-split-schemas` writes one JSON Schema artifact per exported class.
+* `gkm generate-rst` writes RST definition artifacts.
+* `gkm generate-classes` writes the class list used by product builds.
 
 Generated output must use concrete `$ref` URLs and versions. It must not retain
 `$refCurie` or `{version}` templates.
@@ -46,15 +46,15 @@ Generated output must use concrete `$ref` URLs and versions. It must not retain
 
 | Responsibility | Module under `src/ga4gh/gkm/metaschema/` |
 | --- | --- |
-| Discover config and apply referenced imports | `tools/config.py`, `tools/source_config.py` |
-| Resolve inheritance and combine property constraints | `tools/source_proc.py`, `tools/properties.py` |
-| Route split references and render folder-wide RST | `scripts/source2splitjs.py`, `scripts/y2t.py` |
-| Plan source edits and replace files | `tools/release_prep/schema_versions.py`, `tools/release_prep/files.py` |
-| Select upstream tags and coordinate builds | `tools/release_prep/upstream.py`, `tools/release_prep/cli.py` |
+| Discover config and apply referenced imports | `tools/product_config.py`, `tools/schema_config.py` |
+| Resolve inheritance and combine property constraints | `tools/schema_processor.py`, `tools/schema_properties.py` |
+| Route split references and render folder-wide RST | `scripts/generate_split_schemas.py`, `scripts/generate_rst.py` |
+| Plan source edits and replace files | `tools/release_prep/update_schema_versions.py`, `tools/release_prep/file_operations.py` |
+| Select upstream tags and coordinate builds | `tools/release_prep/upstream_repositories.py`, `tools/release_prep/prepare_release.py` |
 
 ## Version Management
 
-`source2updated` applies configured versions to source URL segments and checks
-for hard-coded versioned references. `gkm-release-prep` coordinates release
+`gkm update-schema-versions` applies configured versions to source URL segments and checks
+for hard-coded versioned references. `gkm prepare-release` coordinates release
 updates around that command, the immediate upstream submodule, and the product
 build.

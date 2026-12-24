@@ -6,7 +6,7 @@ import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ga4gh.gkm.metaschema.tools.config import (
+from ga4gh.gkm.metaschema.tools.product_config import (
     ALLOWED_CONFIG_KEYS,
     METASCHEMA_FN,
     find_metaschema_config,
@@ -17,7 +17,7 @@ from ga4gh.gkm.metaschema.tools.config import (
 )
 
 if TYPE_CHECKING:
-    from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+    from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
 
 
 def apply_metaschema_config(processor: YamlSchemaProcessor) -> None:
@@ -42,11 +42,11 @@ def apply_metaschema_config(processor: YamlSchemaProcessor) -> None:
     if "$id" in processor.raw_schema:
         validate_schema_id_versions(processor, config_versions)
 
-    _remove_source_local_config(processor, config_fp)
+    _remove_local_source_config(processor, config_fp)
     # Sibling sources share a config. Loading every listed import would make
     # otherwise independent sources import each other.
-    used_aliases = _find_referenced_config_aliases(processor)
-    imports = _resolve_used_config_imports(processor, config_fp, metaschema_config.imports, used_aliases)
+    used_aliases = _find_referenced_import_aliases(processor)
+    imports = _resolve_referenced_imports(processor, config_fp, metaschema_config.imports, used_aliases)
     if imports:
         processor.raw_schema["imports"] = imports
 
@@ -77,7 +77,7 @@ def validate_schema_id_versions(processor: YamlSchemaProcessor, versions: dict[s
     raise ValueError(msg)
 
 
-def _remove_source_local_config(processor: YamlSchemaProcessor, config_fp: Path) -> None:
+def _remove_local_source_config(processor: YamlSchemaProcessor, config_fp: Path) -> None:
     """Remove config keys that must be defined only in ``metaschema.yaml``.
 
     :param processor: Owning schema processor.
@@ -98,7 +98,7 @@ def _remove_source_local_config(processor: YamlSchemaProcessor, config_fp: Path)
         processor.raw_schema.pop(key, None)
 
 
-def _resolve_used_config_imports(
+def _resolve_referenced_imports(
     processor: YamlSchemaProcessor,
     config_fp: Path,
     config_imports: dict[str, str],
@@ -128,7 +128,7 @@ def _resolve_used_config_imports(
     return resolved_imports
 
 
-def _find_referenced_config_aliases(processor: YamlSchemaProcessor) -> set[str]:
+def _find_referenced_import_aliases(processor: YamlSchemaProcessor) -> set[str]:
     """Return namespace aliases referenced by the source schema.
 
     :param processor: Owning schema processor.
