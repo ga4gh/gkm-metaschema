@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""convert yaml on stdin to json on stdout"""
+"""Resolve schema imports, inheritance, and references for artifact generation."""
 
 import copy
 import json
@@ -10,6 +10,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import yaml
+
+from ga4gh.gkm.metaschema.tools.properties import (
+    compose_property,
+    merge_inherited_property,
+    ref_or_curie_target,
+    schema_offers_irireference,
+)
 
 SCHEMA_DEF_KEYWORD_BY_VERSION = {
     "https://json-schema.org/draft-07/schema": "definitions",
@@ -33,74 +40,6 @@ class LostIriReferenceWarning(UserWarning):
     iriReference-capable (``oneOf``/``anyOf`` including a reference to
     ``iriReference``) gets narrowed, by an inheriting or composing class's
     own override, to a schema that no longer offers that alternative."""
-
-
-def _ref_or_curie_target(node) -> str | None:
-    """Bare class name a ``$ref``/``$refCurie`` value points at, or None."""
-    if not isinstance(node, dict):
-        return None
-    ref = node.get("$ref") or node.get("$refCurie")
-    if not ref:
-        return None
-    frag = ref.split("#")[-1]  # drop any JSON-pointer fragment
-    name = frag.rsplit("/", 1)[-1]  # last path segment
-    return name.rsplit(":", 1)[-1] or None  # strip a CURIE namespace prefix
-
-
-def _schema_offers_irireference(node) -> bool:
-    """Recursively check whether a property schema fragment includes
-    ``iriReference`` as an alternative anywhere within it -- a
-    ``$ref``/``$refCurie`` that resolves to a class literally named
-    ``iriReference``, at any nesting depth (e.g. inside a ``oneOf``/``anyOf``,
-    or under ``items`` for an array property)."""
-    if isinstance(node, dict):
-        if _ref_or_curie_target(node) == "iriReference":
-            return True
-        return any(_schema_offers_irireference(v) for v in node.values())
-    if isinstance(node, list):
-        return any(_schema_offers_irireference(item) for item in node)
-    return False
-
-
-def _merge_inherited_property(merged: dict, override: dict) -> None:
-    """Specialize an inherited property schema in place with a subclass's
-    override, the way ``inherits:`` does: a ``$ref``/``$refCurie`` replaces
-    the inherited ``oneOf``/``anyOf`` (and vice versa), then the override's
-    keys win. Annotation-only keys (description, $comment, ...) leave the
-    inherited constraints in place."""
-    # Pop only the keys the override does not itself set, so an inherited
-    # $ref the override replaces keeps its position in the emitted schema.
-    if "$ref" in override or "$refCurie" in override:
-        merged.pop("oneOf", None)
-        merged.pop("anyOf", None)
-    if "$ref" in override:
-        merged.pop("$refCurie", None)
-    if "$refCurie" in override:
-        merged.pop("$ref", None)
-    if "oneOf" in override or "anyOf" in override:
-        merged.pop("$ref", None)
-        merged.pop("$refCurie", None)
-    merged.update(override)
-
-
-def _compose_property(base, override):
-    """Effective schema of a property an ``allOf`` member's local override
-    further constrains, for the LostIriReferenceWarning check only. Like
-    ``inherits:`` specialization, except ``items`` composes recursively (an
-    ``allOf`` override of ``items`` intersects with, rather than replaces,
-    the base's item schema), and boolean schemas compose as JSON Schema
-    does: ``false`` absorbs, ``true`` adds nothing."""
-    if base is False or override is False:
-        return False
-    if not isinstance(override, dict):
-        return base
-    if not isinstance(base, dict):
-        return override
-    composed = copy.deepcopy(base)
-    _merge_inherited_property(composed, {k: v for k, v in override.items() if k != "items"})
-    if "items" in override:
-        composed["items"] = _compose_property(base.get("items", True), override["items"])
-    return composed
 
 
 class YamlSchemaProcessor:
@@ -667,7 +606,7 @@ class YamlSchemaProcessor:
         for name, schema in raw_def.get("properties", {}).items():
             if isinstance(effective.get(name), dict) and isinstance(schema, dict):
                 merged = copy.deepcopy(effective[name])
-                _merge_inherited_property(merged, schema)
+                merge_inherited_property(merged, schema)
                 effective[name] = merged
             else:
                 effective[name] = schema
@@ -675,14 +614,14 @@ class YamlSchemaProcessor:
             if not isinstance(member, dict):
                 continue
             contributed = {}
-            base_name = _ref_or_curie_target(member)
+            base_name = ref_or_curie_target(member)
             if base_name:
                 contributed.update(self._effective_raw_properties(base_name, _seen | {class_name}))
             contributed.update(member.get("properties", {}))
             # allOf intersects every member, so each contribution composes
             # with (rather than replaces) what earlier members established.
             for name, schema in contributed.items():
-                effective[name] = _compose_property(effective[name], schema) if name in effective else schema
+                effective[name] = compose_property(effective[name], schema) if name in effective else schema
         return effective
 
     def _warn_on_lost_irireference_in_composition(self, schema_class: str, raw_class_def: dict) -> None:
@@ -708,7 +647,7 @@ class YamlSchemaProcessor:
         for member in raw_class_def.get("allOf", []):
             if not isinstance(member, dict):
                 continue
-            base_name = _ref_or_curie_target(member)
+            base_name = ref_or_curie_target(member)
             if base_name:
                 for name, schema in self._effective_raw_properties(base_name).items():
                     base_props.setdefault(name, schema)
@@ -722,8 +661,8 @@ class YamlSchemaProcessor:
             # Compare against the composed result, not the bare override: an
             # override that only annotates (or narrows just 'items') keeps
             # whatever the base offers where it doesn't constrain.
-            composed = _compose_property(base_props[prop], override_schema)
-            if _schema_offers_irireference(base_props[prop]) and not _schema_offers_irireference(composed):
+            composed = compose_property(base_props[prop], override_schema)
+            if schema_offers_irireference(base_props[prop]) and not schema_offers_irireference(composed):
                 warnings.warn(
                     f"'{schema_class}.{prop}' composes a base that offers 'iriReference' "
                     "for this property, but this class's own narrowing no longer does "
@@ -861,10 +800,10 @@ class YamlSchemaProcessor:
                             f"'{guarded}', define '{prop}' as a new property rather than "
                             "inheriting it."
                         )
-                had_irireference = _schema_offers_irireference(merged)
+                had_irireference = schema_offers_irireference(merged)
                 # reconcile polymorphic refs when the subclass narrows the type
-                _merge_inherited_property(merged, prop_attribs)
-                if had_irireference and not _schema_offers_irireference(merged):
+                merge_inherited_property(merged, prop_attribs)
+                if had_irireference and not schema_offers_irireference(merged):
                     warnings.warn(
                         f"'{schema_class}.{prop}' narrows an inherited property that "
                         "offered 'iriReference' as an alternative, but this class's own "

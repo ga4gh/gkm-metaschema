@@ -3,7 +3,6 @@
 import argparse
 import copy
 import json
-import os
 import re
 from pathlib import Path
 
@@ -13,59 +12,48 @@ parser = argparse.ArgumentParser()
 parser.add_argument("infile")
 
 
-def _redirect_refs(obj: dict | list, dest_path: Path, root_proc: YamlSchemaProcessor, mode: str) -> dict | list:
-    """Process the list of references and returns the list of classes
+def _parse_ref(value: str, dest_path: Path) -> tuple[str, str, str]:
+    """Return the artifact path, fragment, and referenced class name."""
+    ref, _, fragment = value.partition("#")
+    if "#" in fragment:
+        raise ValueError("Expected only one fragment operator.")
+    if not fragment:
+        return ref, fragment, ref.split("/")[-1].split(".")[0]
 
-    :param obj: list of schema objects
-    :param dest_path: destination output path
-    :param root_proc: the root YamlSchemaProcessor
-    :param mode: output mode of "json" or "yaml"
-    """
-    frag_re = re.compile(r"(/\$defs|definitions)/(\w+)")
+    match = re.match(r"(/\$defs|definitions)/(\w+)", fragment)
+    if match is None:
+        raise ValueError(f"Invalid $ref fragment in {value!r} while generating {dest_path.name}")
+    return ref, fragment, match.group(2)
+
+
+def _import_owner(root_proc: YamlSchemaProcessor, class_name: str) -> YamlSchemaProcessor:
+    """Preserve the last matching import when several sources define a class."""
+    for imported in reversed(root_proc.imports.values()):
+        if class_name in imported.defs:
+            return imported
+    raise ValueError(f"Could not find {class_name} in processors")
+
+
+def _redirect_refs(obj: object, dest_path: Path, root_proc: YamlSchemaProcessor, mode: str) -> object:
+    """Rewrite nested references for one class, keeping its protected definitions local."""
     if isinstance(obj, list):
-        return [_redirect_refs(x, dest_path, root_proc, mode) for x in obj]
-    elif isinstance(obj, dict):
-        for k, v in obj.items():
-            if k == "$ref":
-                parts = v.split("#")
-                if len(parts) == 2:
-                    ref, fragment = parts
-                elif len(parts) == 1:
-                    ref = parts[0]
-                    fragment = ""
-                else:
-                    raise ValueError("Expected only one fragment operator.")
-                if fragment:
-                    m = frag_re.match(fragment)
-                    if m is None:
-                        raise ValueError(f"Invalid $ref fragment in {v!r} while generating {dest_path.name}")
-                    ref_class = m.group(2)
-                else:
-                    ref_class = ref.split("/")[-1].split(".")[0]
+        return [_redirect_refs(item, dest_path, root_proc, mode) for item in obj]
+    if not isinstance(obj, dict):
+        return obj
 
-                # Test if reference is for internal or external object
-                # and retrieve appropriate processor for export path
-                if ref == "":
-                    proc = root_proc
-                else:
-                    proc = None
-                    for _, other in root_proc.imports.items():
-                        if ref_class in other.defs:
-                            proc = other
-                    if proc is None:
-                        raise ValueError(f"Could not find {ref_class} in processors")
-                # if reference is protected for the class being processed, return only fragment
-                if ref == "" and proc.class_is_protected(ref_class):
-                    containing_class = proc.raw_defs[ref_class]["protectedClassOf"]
-                    if containing_class == dest_path.name:
-                        obj[k] = f"#{fragment}"
-                        return obj
-                obj[k] = proc.get_class_abs_path(ref_class, mode)
-            else:
-                obj[k] = _redirect_refs(v, dest_path, root_proc, mode)
-        return obj
-    else:
-        return obj
+    for key, value in obj.items():
+        if key != "$ref":
+            obj[key] = _redirect_refs(value, dest_path, root_proc, mode)
+            continue
+
+        ref, fragment, class_name = _parse_ref(value, dest_path)
+        owner = _import_owner(root_proc, class_name) if ref else root_proc
+        if not ref and owner.class_is_protected(class_name):
+            if owner.raw_defs[class_name]["protectedClassOf"] == dest_path.name:
+                obj[key] = f"#{fragment}"
+                return obj
+        obj[key] = owner.get_class_abs_path(class_name, mode)
+    return obj
 
 
 def split_defs_to_js(root_proc: YamlSchemaProcessor, mode: str = "json") -> None:
@@ -80,25 +68,21 @@ def split_defs_to_js(root_proc: YamlSchemaProcessor, mode: str = "json") -> None
         fp = root_proc.yaml_fp
     else:
         raise ValueError("mode must be json or yaml")
-    os.makedirs(fp, exist_ok=True)
+    fp.mkdir(parents=True, exist_ok=True)
     kw = root_proc.schema_def_keyword
-    for cls in root_proc.for_js[kw].keys():
+    for cls, definition in root_proc.for_js[kw].items():
         if root_proc.class_is_protected(cls):
             continue
-        class_def = copy.deepcopy(root_proc.for_js[kw][cls])
+        class_def = copy.deepcopy(definition)
         target_path = fp / f"{cls}"
         out_doc = copy.deepcopy(root_proc.for_js)
-        if cls in root_proc.has_protected_members:
-            def_dict = {}
-            keep = False
-            for protected_cls in root_proc.has_protected_members[cls]:
-                if root_proc.raw_defs[protected_cls]["protectedClassOf"] == cls:
-                    def_dict[protected_cls] = copy.deepcopy(root_proc.defs[protected_cls])
-                    keep = True
-            if keep:
-                out_doc[kw] = _redirect_refs(def_dict, target_path, root_proc, mode)
-            else:
-                out_doc.pop(kw, None)
+        protected = {
+            name: copy.deepcopy(root_proc.defs[name])
+            for name in root_proc.has_protected_members.get(cls, ())
+            if root_proc.raw_defs[name]["protectedClassOf"] == cls
+        }
+        if protected:
+            out_doc[kw] = _redirect_refs(protected, target_path, root_proc, mode)
         else:
             out_doc.pop(kw, None)
         class_def = _redirect_refs(class_def, target_path, root_proc, mode)
