@@ -267,11 +267,15 @@ class YamlSchemaProcessor:
         :raises ValueError: If an import name resolves to multiple files, classes collide,
             references are invalid, or the merged schema fails validation.
         """
+        # Register dependencies before their importers. A diamond import can
+        # reach the same source twice, so registration tracks resolved paths.
         self.import_locations = {}
         self.import_processors = {}
         self.import_process_order = []
         self._register_merge_import(self)
 
+        # All classes share one definitions map after merging. Check names
+        # before raw_defs.update() can silently replace an earlier definition.
         defined_classes = self.processed_classes
         for key in self.import_process_order:
             other = self.import_processors[key]
