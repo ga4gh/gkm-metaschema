@@ -1,3 +1,5 @@
+"""Check VRS processing, imports, and generated artifacts."""
+
 import io
 import json
 import re
@@ -15,19 +17,23 @@ root = Path(__file__).parent
 
 
 def test_mv_is_passthrough(vrs_processor):
+    """Treat MolecularVariation as a passthrough class."""
     assert vrs_processor.class_is_passthrough("MolecularVariation")
 
 
 def test_se_not_passthrough(vrs_processor):
+    """Keep SequenceExpression as a distinct class."""
     assert not vrs_processor.class_is_passthrough("SequenceExpression")
 
 
 def test_class_is_subclass(vrs_processor):
+    """Recognize Allele as a Variation outside the Location hierarchy."""
     assert vrs_processor.class_is_subclass("Allele", "Variation")
     assert not vrs_processor.class_is_subclass("Allele", "Location")
 
 
 def test_yaml_round_trip(vrs_processor):
+    """Preserve the processed schema through YAML serialization."""
     output = io.StringIO()
 
     vrs_processor.js_yaml_dump(output)
@@ -36,6 +42,7 @@ def test_yaml_round_trip(vrs_processor):
 
 
 def test_merge_includes_imported_classes():
+    """Include both local and imported classes in merged VRS output."""
     proc = YamlSchemaProcessor(root / "data/vrs/vrs-source.yaml")
 
     proc.merge_imported()
@@ -66,6 +73,7 @@ def test_merged_create_diamond_import():
 
 
 def test_class_listing(vrs_processor, capsys):
+    """List both concrete and abstract VRS classes."""
     s2c(vrs_processor)
 
     names = capsys.readouterr().out.splitlines()
@@ -74,6 +82,7 @@ def test_class_listing(vrs_processor, capsys):
 
 
 def test_split_keeps_protected_definition_in_owner(tmp_path):
+    """Keep a protected definition and its local reference in the owner file."""
     source = tmp_path / "example-source.yaml"
     source.write_text(
         """\
@@ -105,6 +114,7 @@ $defs:
 
 
 def test_docs_create(tmp_path):
+    """Compare generated Allele documentation with the VRS fixture."""
     proc = YamlSchemaProcessor(root / "data/vrs/vrs-source.yaml")
     expected = proc.def_fp / "Allele.rst"
     proc.def_fp = tmp_path

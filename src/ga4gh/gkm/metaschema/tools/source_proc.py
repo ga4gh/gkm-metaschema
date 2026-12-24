@@ -43,6 +43,8 @@ class LostIriReferenceWarning(UserWarning):
 
 
 class YamlSchemaProcessor:
+    """Load a source schema and resolve its dependencies for schema and documentation generation."""
+
     def __init__(self, schema_fp, root_fp=None):
         # Resolved so schema_fp is canonical everywhere it's compared (e.g. a
         # diamond import reaching the same file via two different relative
@@ -260,14 +262,16 @@ class YamlSchemaProcessor:
         return out
 
     def merge_imported(self):
-        # register all import namespaces and create process order
-        # note: relying on max_recursion_depth errors and not checking for cyclic imports
+        """Merge imported definitions into this processor and rebuild the output schema.
+
+        :raises ValueError: If an import name resolves to multiple files, classes collide,
+            references are invalid, or the merged schema fails validation.
+        """
         self.import_locations = {}
         self.import_processors = {}
         self.import_process_order = []
         self._register_merge_import(self)
 
-        # check that all classes defined in imports are unique
         defined_classes = self.processed_classes
         for key in self.import_process_order:
             other = self.import_processors[key]
@@ -275,6 +279,7 @@ class YamlSchemaProcessor:
             if duplicates:
                 names = ", ".join(sorted(duplicates))
                 raise ValueError(f"Import {other.schema_fp} defines duplicate classes: {names}")
+
             defined_classes.update(other.processed_classes)
 
         # Every curie prefix declared anywhere in the merged content -- by
@@ -311,6 +316,12 @@ class YamlSchemaProcessor:
         self._init_from_raw()
 
     def _check_local_defs_property(self, obj):
+        """Normalize local references in a definition to the root schema's keyword.
+
+        :param obj: Definition or nested value to update in place.
+        :return: The updated value.
+        :raises ValueError: If a reference points outside local definitions.
+        """
         try:
             for k, v in obj.items():
                 if isinstance(v, dict):
@@ -324,6 +335,7 @@ class YamlSchemaProcessor:
                     match = defs_re.match(v)
                     if not match:
                         raise ValueError(f"Expected a local $ref under #/$defs/ or #/definitions/, got {v!r}")
+
                     if match.group(1) != self.schema_def_keyword:
                         obj[k] = re.sub(re.escape(match.group(1)), self.schema_def_keyword, v)
         except AttributeError:
@@ -586,12 +598,12 @@ class YamlSchemaProcessor:
         return registry
 
     def _effective_raw_properties(self, class_name: str, _seen: frozenset = frozenset()) -> dict:
-        """Resolve a class's effective property set -- its own top-level
-        ``properties``, overlaid with whatever an ``allOf``-composed base or
-        ``inherits`` parent contributes, recursively -- for the
-        LostIriReferenceWarning check only. Mirrors (without sharing code
-        with) y2t.py's ``flatten_allof``/inheritance-merge; ``_seen`` guards
-        against a cyclic chain."""
+        """Collect direct, inherited, and composed properties for reference checks.
+
+        :param class_name: Class to resolve in the source and its imports.
+        :param _seen: Classes already visited on the current inheritance path.
+        :return: Effective property schemas, or an empty mapping for unknown or repeated classes.
+        """
         registry = self._class_registry_for_lost_irireference_check()
         if class_name in _seen or class_name not in registry:
             return {}
@@ -625,22 +637,13 @@ class YamlSchemaProcessor:
         return effective
 
     def _warn_on_lost_irireference_in_composition(self, schema_class: str, raw_class_def: dict) -> None:
-        """Warn if a property this class composes in via ``allOf`` from a
-        base that offers ``iriReference`` for it gets narrowed, by a local
-        ``properties`` override in the same ``allOf`` list, to a schema that
-        no longer offers it.
+        """Warn when a local allOf constraint excludes iriReference from a base property.
 
-        Unlike ``inherits:`` (where the processor merges parent and child
-        into one effective property, checked in ``process_schema_class``
-        above), an ``allOf``-composed class keeps every member as its own
-        separate constraint in the emitted schema. JSON Schema's ``allOf``
-        applies all of them simultaneously (intersection): an instance's
-        property value must satisfy the composed base's schema *and* the
-        local override's schema at once. A local override that narrows to a
-        bare concrete type therefore silently excludes ``iriReference``
-        regardless of what the composed base allows -- nothing here fails
-        validation (the override is still a legal narrowing), so this is
-        easy to introduce and easy to miss in review without a check.
+        Every allOf member must validate. A local restriction can exclude external
+        references even when the base still lists them as an alternative.
+
+        :param schema_class: Class name to include in the warning.
+        :param raw_class_def: Unprocessed class definition to inspect.
         """
         base_props: dict = {}
         local_overrides: dict = {}
@@ -677,6 +680,12 @@ class YamlSchemaProcessor:
                 )
 
     def process_schema_class(self, schema_class):
+        """Validate a class and resolve its inherited properties and references in place.
+
+        :param schema_class: Name of a class in this source.
+        :raises KeyError: If the class is missing from the source definitions.
+        :raises ValueError: If the class violates schema rules or a reference cannot be resolved.
+        """
         raw_class_def = self.raw_schema[self.schema_def_keyword][schema_class]
         if schema_class in self.processed_classes:
             return

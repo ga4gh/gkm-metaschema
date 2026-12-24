@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Write a schema artifact for each exported class."""
 
 import argparse
 import copy
@@ -13,31 +14,56 @@ parser.add_argument("infile")
 
 
 def _parse_ref(value: str, dest_path: Path) -> tuple[str, str, str]:
-    """Return the artifact path, fragment, and referenced class name."""
+    """Parse a split schema reference.
+
+    :param value: Reference string from a schema.
+    :param dest_path: Output path used to identify the class in errors.
+    :return: Artifact path, fragment, and class name.
+    :raises ValueError: If the reference has multiple fragment markers or an invalid fragment.
+    """
     ref, _, fragment = value.partition("#")
     if "#" in fragment:
         raise ValueError("Expected only one fragment operator.")
+
     if not fragment:
         return ref, fragment, ref.split("/")[-1].split(".")[0]
 
     match = re.match(r"(/\$defs|definitions)/(\w+)", fragment)
     if match is None:
         raise ValueError(f"Invalid $ref fragment in {value!r} while generating {dest_path.name}")
+
     return ref, fragment, match.group(2)
 
 
 def _import_owner(root_proc: YamlSchemaProcessor, class_name: str) -> YamlSchemaProcessor:
-    """Preserve the last matching import when several sources define a class."""
+    """Find the last imported source that defines a class.
+
+    :param root_proc: Processor whose imports are searched in reverse order.
+    :param class_name: Referenced class to locate.
+    :return: Processor that supplies the class.
+    :raises ValueError: If no import defines the class.
+    """
     for imported in reversed(root_proc.imports.values()):
         if class_name in imported.defs:
             return imported
+
     raise ValueError(f"Could not find {class_name} in processors")
 
 
 def _redirect_refs(obj: object, dest_path: Path, root_proc: YamlSchemaProcessor, mode: str) -> object:
-    """Rewrite nested references for one class, keeping its protected definitions local."""
+    """Rewrite references in a class, keeping its protected definitions local.
+
+    :param obj: Schema value to traverse. Dictionaries are updated in place.
+    :param dest_path: Output path whose filename identifies the containing class.
+    :param root_proc: Processor that owns the class and its imports.
+    :param mode: Output format, either "json" or "yaml".
+    :return: The value with references redirected to the target artifacts.
+    :raises ValueError: If a reference is malformed, an imported class is missing,
+        or the output mode is invalid.
+    """
     if isinstance(obj, list):
         return [_redirect_refs(item, dest_path, root_proc, mode) for item in obj]
+
     if not isinstance(obj, dict):
         return obj
 
@@ -48,19 +74,23 @@ def _redirect_refs(obj: object, dest_path: Path, root_proc: YamlSchemaProcessor,
 
         ref, fragment, class_name = _parse_ref(value, dest_path)
         owner = _import_owner(root_proc, class_name) if ref else root_proc
+
         if not ref and owner.class_is_protected(class_name):
             if owner.raw_defs[class_name]["protectedClassOf"] == dest_path.name:
                 obj[key] = f"#{fragment}"
                 return obj
+
         obj[key] = owner.get_class_abs_path(class_name, mode)
     return obj
 
 
 def split_defs_to_js(root_proc: YamlSchemaProcessor, mode: str = "json") -> None:
-    """Splits the classes defined in the schema into json files.
+    """Write one file per exported class, including its protected definitions.
 
-    :param root_proc: root YamlSchemaProcessor
-    :param mode: str, defaults to "json"
+    :param root_proc: Processor that supplies the definitions and output directories.
+    :param mode: Select "json" or "yaml" output paths and reference targets.
+    :raises ValueError: If the mode is invalid or a reference cannot be resolved.
+    :raises OSError: If the output directory or a file cannot be written.
     """
     if mode == "json":
         fp = root_proc.json_fp
@@ -68,27 +98,34 @@ def split_defs_to_js(root_proc: YamlSchemaProcessor, mode: str = "json") -> None
         fp = root_proc.yaml_fp
     else:
         raise ValueError("mode must be json or yaml")
+
     fp.mkdir(parents=True, exist_ok=True)
     kw = root_proc.schema_def_keyword
+
     for cls, definition in root_proc.for_js[kw].items():
         if root_proc.class_is_protected(cls):
             continue
+
         class_def = copy.deepcopy(definition)
         target_path = fp / f"{cls}"
         out_doc = copy.deepcopy(root_proc.for_js)
+
         protected = {
             name: copy.deepcopy(root_proc.defs[name])
             for name in root_proc.has_protected_members.get(cls, ())
             if root_proc.raw_defs[name]["protectedClassOf"] == cls
         }
+
         if protected:
             out_doc[kw] = _redirect_refs(protected, target_path, root_proc, mode)
         else:
             out_doc.pop(kw, None)
+
         class_def = _redirect_refs(class_def, target_path, root_proc, mode)
         out_doc.update(class_def)
         out_doc["title"] = cls
         out_doc["$id"] = root_proc.get_class_uri(cls, mode)
+
         with open(target_path, "w") as f:
             json.dump(out_doc, f, indent=3, sort_keys=False)
             f.write("\n")
