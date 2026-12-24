@@ -58,6 +58,10 @@ def _plan(file: Path, check: bool, strict: bool) -> tuple[str | None, bool]:
     config = load_metaschema_config(config_path)
     versions = load_imported_versions(config_path, config.imports) | config.versions
     text = file.read_bytes().decode("utf-8")
+    # Aliases share their anchor's source offsets. Editing an aliased $ref
+    # could also change a description or example outside the managed fields.
+    if any(isinstance(token, yaml.tokens.AliasToken) for token in yaml.scan(text, Loader=yaml.SafeLoader)):
+        raise ValueError(f"{file}: expand YAML aliases before checking or updating versions")
     root = yaml.compose(text, Loader=yaml.SafeLoader)
     if not isinstance(root, yaml.MappingNode):
         raise ValueError(f"{file}: expected a schema mapping")
@@ -129,6 +133,12 @@ def main(argv: list[str] | None = None) -> int:
 
     files = set()
     for path in args.paths:
+        if path.is_symlink():
+            raise ValueError(f"Refusing to follow a symbolic link: {path}")
+        if not path.is_dir() and (
+            not path.is_file() or path.suffix not in {".yaml", ".yml"} or path.name == "metaschema.yaml"
+        ):
+            raise ValueError(f"Expected a source YAML file or directory: {path}")
         files.update(path.rglob("*-source.yaml") if path.is_dir() else [path])
     if not files:
         raise ValueError("No *-source.yaml files found")
@@ -136,8 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     updates = {}
     failed = False
     for file in sorted(files):
-        if file.is_symlink():
-            raise ValueError(f"Refusing to replace a symbolic link: {file}")
+        if file.is_symlink() or not file.is_file():
+            raise ValueError(f"Expected a regular source file: {file}")
         text, errors = _plan(file, args.check, args.disallow_versioned_refs)
         failed |= errors
         if text is not None:
@@ -158,5 +168,7 @@ def cli() -> None:
     """
     try:
         raise SystemExit(main())
-    except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
+    except yaml.YAMLError as error:
+        raise SystemExit("Invalid YAML. Check the source and product config.") from error
+    except (OSError, ValueError, TypeError) as error:
         raise SystemExit(str(error)) from error

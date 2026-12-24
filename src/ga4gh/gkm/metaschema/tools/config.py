@@ -83,6 +83,7 @@ def load_metaschema_config(config_fp: Path) -> MetaschemaConfig:
     :param config_fp: Path to the metaschema config file.
     :return: Normalized metaschema configuration.
     :raises TypeError: If the config is not a mapping
+    :raises ValueError: If a version is not a single URL segment.
     :raises OSError: If the file cannot be read.
     :raises yaml.YAMLError: If the file contains invalid YAML.
     """
@@ -205,7 +206,8 @@ def _normalize_string_mapping(value: object, key: str) -> dict[str, str]:
     :param key: Name of the config section being normalized.
     :return: Normalized string mapping.
     :raises TypeError: If the config is not a mapping or if config keys are not
-        strings
+        strings.
+    :raises ValueError: If a version contains unsafe URL characters.
     """
     if value is None:
         return {}
@@ -219,6 +221,11 @@ def _normalize_string_mapping(value: object, key: str) -> dict[str, str]:
         if not isinstance(mapping_key, str) or not isinstance(mapping_value, str):
             msg = f"Metaschema config '{key}' keys and values must be strings."
             raise TypeError(msg)
+
+        # Version strings become URL path segments in hand-edited YAML. Allow
+        # release labels such as 1.0.0-msp.test, but never a path or YAML syntax.
+        if key == "versions" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", mapping_value):
+            raise ValueError(f"Invalid version segment for {mapping_key!r}")
 
         normalized[mapping_key] = mapping_value
     return normalized
@@ -246,7 +253,9 @@ def render_namespaces(namespaces: dict[str, str], versions: dict[str, str]) -> d
             msg = f"namespace {key} uses {{version}} but no version is configured for {spec}"
             raise ValueError(msg)
 
-        rendered_value = value.format(spec=spec, version=version or "")
+        rendered_value = value.replace("{spec}", spec).replace("{version}", version or "")
+        if "{" in rendered_value or "}" in rendered_value:
+            raise ValueError(f"Invalid namespace template for {key!r}")
 
         stale_versions = find_stale_schema_url_versions(rendered_value, versions)
         if stale_versions:
