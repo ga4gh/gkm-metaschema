@@ -132,11 +132,12 @@ collapsed into a `oneOf` of their descendants.
   composed classes (the recipes/profiles) and primitive aliases resolve their
   nested refs too (previously these leaked an unresolved `$refCurie` into the
   emitted schema).
-- A resolved `$refCurie` is only well-formed if its `namespaces` mapping
-  targets a `#/$defs/` fragment (e.g. `../vrs/vrs.yaml#/$defs/`). A mapping that
-  omits the fragment yields a fragmentless, broken `$ref`; the processor does
-  **not** currently validate this, so it surfaces later (in `source2splitjs`)
-  rather than at resolve time.
+- Namespace prefixes depend on the target. A definition in a combined
+  schema uses a prefix such as `../vrs/vrs.yaml#/$defs/`. An individual
+  artifact uses a prefix such as `/ga4gh/schema/vrs/2.2.0/json/`. Both
+  accept a class name at the end. A prefix pointing only to a schema file
+  without a fragment or class directory produces an invalid target.
+  For split output, import the source that defines the referenced class.
 - A `$ref` that targets an **abstract class stays a direct `$ref`** — it is
   *not* expanded into a `oneOf` of concrete descendants.
 - Metaschema-only keywords (`inherits`, `protectedClassOf`, `header_level`)
@@ -478,12 +479,59 @@ build.
 
 ---
 
+## 12. Product configuration and imports
+
+Without a product config, sources continue to supply their own imports and
+namespaces. With `schema/<product>/metaschema.yaml`, MSP applies one config
+to all sources under that product, including nested directories. It warns
+and ignores source-local copies of `versions`, `imports`, and `namespaces`
+in memory. Reading a source never rewrites it.
+
+For example, the [example product](tests/data/config/processor/schema/example/metaschema.yaml)
+imports VRS with this configuration.
+
+```yaml
+versions:
+  example: 1.0.0
+imports:
+  vrs: ../vrs/vrs-source.yaml
+namespaces:
+  vrs: "/ga4gh/schema/vrs/{version}/json/"
+```
+
+1. Resolve import paths relative to the config. Read the version from
+   [VRS's own config](tests/data/config/processor/schema/vrs/metaschema.yaml).
+   Each product declares its direct dependencies. A local version entry
+   takes precedence if it repeats an imported key.
+2. Check the concrete version in a managed source `$id` against the configured
+   value. A stale version or a literal `{version}` in that ID raises `ValueError`.
+3. Select imports used by `$refCurie` and qualified `inherits` values. Skip
+   the source itself. Siblings can share a config without importing each other.
+4. Render namespace templates and reject stale concrete versions. In this
+   example, `$refCurie: vrs:Variation` resolves to
+   `/ga4gh/schema/vrs/2.2.0/json/Variation`. The local product stays at 1.0.0.
+
+A nested config below the product config raises an error. Unsupported top-level
+keys issue a warning. See [config loading](src/ga4gh/gkm/metaschema/tools/config.py)
+and [source configuration](src/ga4gh/gkm/metaschema/tools/source_config.py).
+
+### Merging and splitting
+
+`source2mergedjsy` combines definitions into one document. A diamond import
+can reach the same source along several paths. Distinct sources defining the
+same class, conflicting paths for an import name, and invalid local definition
+references raise `ValueError` even under optimized Python.
+
+`source2splitjs` keeps protected definitions inside the owner's file. An
+internal reference such as `#/$defs/Detail` stays local there. Other references
+use the target owner's output path, including its profile directory when
+applicable. An invalid fragment names the reference and output class.
+
 ## Known limitations
 
 - **No source-attribute validation.** The processor is a transform, not a
   validator: unknown/legacy class-level keys (e.g. a leftover
-  `heritableProperties`, or a `namespaces` mapping missing its `#/$defs/`
-  fragment) pass through without a dedicated error and only surface downstream.
+  `heritableProperties`) and malformed namespace prefixes pass through without a dedicated error and only surface downstream.
   Targeted guards exist for specific removed/disallowed patterns (`extends`,
   the covariance rule, maturity ordering, non-local `$ref` — see
   [§6](#6-references)), but there's no holistic "shape of the source file"
@@ -496,10 +544,10 @@ build.
   `inherits: Base` with `properties: {name: false}`) raises a `TypeError`
   in `YamlSchemaProcessor`, which expects every property schema to be a
   dict. Use `allOf` composition to prohibit an inherited property.
-- **Test scope.** Automated tests cover every `*-source.yaml` currently in
-  this repo (`gkm-core`, `vrs`, `cat-vrs`, `recipes`, and the `va-spec`
+- **Test scope.** The generation tests exercise the product fixtures (`gkm-core`, `vrs`, `cat-vrs`, `recipes`, and the `va-spec`
   schemas: `domain-entities`, `va-core`, and the `aac-2017` / `acmg-2015` /
-  `ccv-2022` profiles) — there are no excluded or skipped fixtures. These are
+  `ccv-2022` profiles). Separate configuration scenarios include deliberately invalid
+  inputs for error handling. The product schemas are
   representative test fixtures for exercising the processor, though, not
   necessarily the full, real schemas maintained in the corresponding GKS
   product repos (va-spec, cat-vrs, etc.), which may be larger or drift as
@@ -521,11 +569,22 @@ build.
   flattened `allOf` property table's handling of `false` narrowings and of a
   property several bases define).
 
+- [Configuration tests](tests/test_metaschema_config.py) check product discovery,
+  version ownership, namespace rendering, and stale settings.
+- [Basic generation tests](tests/test_basic.py) check merged imports, protected
+  definitions, and YAML round trips. Output tests write to temporary directories.
+  Sources that share a directory in production share one within each test.
+
 Run everything with `make test` (or `pytest tests/`).
 
 ---
 
 ## History
+
+- Added optional product configuration while preserving source-only builds.
+  The [property helpers](src/ga4gh/gkm/metaschema/tools/properties.py) now
+  handle inherited overrides and composition checks. The public processor
+  and warning imports remain in `tools.source_proc`.
 
 Behaviors intentionally **removed / changed** during the migration:
 
