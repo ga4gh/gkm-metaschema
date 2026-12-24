@@ -527,6 +527,35 @@ internal reference such as `#/$defs/Detail` stays local there. Other references
 use the target owner's output path, including its profile directory when
 applicable. An invalid fragment names the reference and output class.
 
+## 13. Checking and updating versions
+
+`source2updated` requires a product config. Pass a source file or a directory
+to scan recursively for `*-source.yaml`. From a product repository root, run
+these commands to check the current state, apply the configured versions,
+and check the result.
+
+```sh
+source2updated --check schema/example
+source2updated schema/example
+source2updated --check --disallow-versioned-refs schema/example
+```
+
+- Check mode reports stale managed `$id` and `$ref` values with file and line
+  numbers, returns status 1 for findings, and leaves the files alone.
+- Update mode replaces only the version segment. It preserves surrounding
+  quotes, comments, line endings, and unmanaged URLs. The updater can
+  migrate old URLs, but the processor still requires local `$ref` values.
+  Use `$refCurie` for cross-product references.
+- `--disallow-versioned-refs` flags hard-coded references to managed
+  products even when their versions are current. Move source-local
+  configuration into the product config before running the updater.
+- The updater checks the batch before writing and replaces each changed file
+  atomically. A write failure can leave earlier replacements in place.
+  Expand YAML aliases before updating. Use regular files and literal version
+  segments. Linked source files and linked directory arguments are rejected.
+
+See the [update command](src/ga4gh/gkm/metaschema/tools/release_prep/schema_versions.py).
+
 ## Known limitations
 
 - **No source-attribute validation.** The processor is a transform, not a
@@ -574,6 +603,8 @@ applicable. An invalid fragment names the reference and output class.
 - [Basic generation tests](tests/test_basic.py) check merged imports, protected
   definitions, and YAML round trips. Output tests write to temporary directories.
   Sources that share a directory in production share one within each test.
+- [Updater tests](tests/test_update_schema_versions.py) check read-only mode,
+  formatting preservation, invalid batches, and unsafe inputs.
 
 Run everything with `make test` (or `pytest tests/`).
 
