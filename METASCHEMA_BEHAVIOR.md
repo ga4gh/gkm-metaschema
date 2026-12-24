@@ -1,13 +1,13 @@
 # Metaschema Processor — Behavior Reference
 
 This document describes how the metaschema processor (MSP,
-[`source_proc.py`](src/ga4gh/gkm/metaschema/tools/source_proc.py)) turns a
+[`schema_processor.py`](src/ga4gh/gkm/metaschema/tools/schema_processor.py)) turns a
 `*-source.yaml` document into the artifacts consumed downstream:
 
 - the in-memory **processed schema** (`processor.for_js`) — a JSON Schema
   2020-12 document with every class under `$defs`;
-- **split per-class JSON** files (`source2splitjs.py` → `json/<Class>`);
-- **reStructuredText docs** (`y2t.py` → `def/<Class>.rst`).
+- **split per-class JSON** files (`generate_split_schemas.py` → `json/<Class>`);
+- **reStructuredText docs** (`generate_rst.py` → `def/<Class>.rst`).
 
 It is the source of truth for *current* processor behavior. Keep it in sync
 when the processing rules change.
@@ -190,9 +190,9 @@ Why the distinction matters:
 
 - `processor.for_js` — the cleaned JSON Schema document (descriptions
   RST-scrubbed to Markdown, metaschema-only keywords removed).
-- `source2splitjs.split_defs_to_js(proc)` — one JSON file per class under
+- `generate_split_schemas.write_split_schemas(proc)` — one JSON file per class under
   `json/`, with cross-references rewritten to file paths.
-- `y2t.main(proc)` — the `.rst` docs under `def/`. Highlights:
+- `generate_rst.main(proc)` — the `.rst` docs under `def/`. Highlights:
   - A **maturity note** (draft or trial use) is emitted as an admonition at the
     top of each class, **titled with the maturity level** (*Draft* / *Trial
     Use*) and colored via `:class:` (`warning` for draft, `note` for trial use,
@@ -259,7 +259,7 @@ Why the distinction matters:
       conditional narrowing — e.g. AMP/ASCO/CAP's tier-/methodType-dependent
       constraints) has neither a top-level `$ref` nor a top-level
       `properties` key (the condition/consequence properties are nested one
-      level deeper), so `flatten_allof` silently skips it and the main
+      level deeper), so `flatten_all_of` silently skips it and the main
       property table shows only the unconditional base shape.
       - A member whose condition reduces to a single "property equals
         value" pin (`const`/`enum`/a bounds-style keyword on exactly one
@@ -303,11 +303,11 @@ Why the distinction matters:
     **concrete** GA4GH-identifiable classes only. Abstract classes omit it even
     when they carry/inherit a `ga4gh` block, since they are never instantiated —
     the digest applies to the concrete subclasses that inherit it.
-  - `y2t` renders a source's **full transitive import closure** (all
+  - `gkm-msp generate-rst` renders a source's **full transitive import closure** (all
     `*-source.yaml` beside it plus their imports, recursively — see
-    [`_folder_processors`](src/ga4gh/gkm/metaschema/scripts/y2t.py)), but splits
+    [`_folder_processors`](src/ga4gh/gkm/metaschema/scripts/generate_rst.py)), but splits
     *where* each class lands: a source's **own** classes go into its own
-    `def/` (mirroring how `source2splitjs` only emits a source's own classes
+    `def/` (mirroring how `gkm-msp generate-split-schemas` only emits a source's own classes
     into `json/`); every other class reached through the closure is rendered
     into the shared **top-level** `def/` (a profile's `def/XXX`'s parent, or
     `def/` itself for a non-profile source). Several sources in a folder can
@@ -319,12 +319,12 @@ Why the distinction matters:
   - **Used in:**/**Subclasses:** cross-reference lists are computed over
     **every** `*-source.yaml` in the folder — base sources *and* every
     profile alike (see
-    [`_folder_xref_processors`](src/ga4gh/gkm/metaschema/scripts/y2t.py)) —
+    [`_folder_cross_reference_processors`](src/ga4gh/gkm/metaschema/scripts/generate_rst.py)) —
     not just the closure of whichever source is currently rendering. This
     matters for shared top-level `def/` files: several sources can each pull
     in the same imported class and narrow/reference it differently, and
     computing cross-references only from the current invocation's own closure
-    would make the file's xref list depend on which source's `y2t` run
+    would make the file's xref list depend on which source's `gkm-msp generate-rst` run
     happened to write it last. Computing them folder-wide instead makes every
     render of a given class identical regardless of write order.
 
@@ -347,7 +347,7 @@ space:
 - **Validation:** the `XXX` taken from the filename must equal the `XXX` in the
   file's own `$id` (its final path segment, `.../<version>/XXX-profile-source.yaml`).
   A mismatch raises a `ValueError` (with a fix hint) during processing.
-- **Docs:** a profile is a standalone unit for *rendering* — `y2t` renders that
+- **Docs:** a profile is a standalone unit for *rendering* — `gkm-msp generate-rst` renders that
   profile's own classes into `def/XXX`, and every other class in its own
   import closure into the shared top-level `def/`, so sibling profiles in the
   same folder never end up with each other's classes in their `def/XXX`.
@@ -388,24 +388,24 @@ a class into that narrower contract:
 - **Materialized before any other processing runs**, so a sealed class is
   indistinguishable from a hand-authored container class (one that declares
   its own `oneOf`/`anyOf`/`allOf` directly) to everything downstream:
-  `class_is_container`, the split per-class `json/` output, and `y2t`'s RST
+  `is_container_class`, the split per-class `json/` output, and `gkm-msp generate-rst`'s RST
   rendering (which renders the closed union as a "must match one of the
   following" list, alongside the class's own property table and
   **Subclasses:** cross-references) all just work, unchanged.
 - **`sealed` itself is stripped** from the emitted JSON Schema once
   materialized into `oneOf` — like the other metaschema-only keywords, it
   carries no further information for a consumer of the output.
-- **Idempotent.** Resolution runs again whenever `_init_from_raw` does —
+- **Idempotent.** Resolution runs again whenever `_initialize_from_raw_schema` does —
   which happens more than once on the same class in two situations:
-  `merge_imported()` re-derives everything after merging in every import's
+  `merge_imported_schemas()` re-derives everything after merging in every import's
   `raw_defs`, and `import_dependencies` builds one `YamlSchemaProcessor`
   instance *per import edge*, so the same file (and the same sealed class in
   it) can be independently resolved more than once and then merged together
-  by `merge_imported()`. An internal marker on the class's raw def (stripped
+  by `merge_imported_schemas()`. An internal marker on the class's raw def (stripped
   like `sealed` itself) records that its `oneOf` was already derived, so a
   repeat pass is a no-op instead of tripping the "already has `oneOf`"
   conflict guard against its own previously-derived union.
-- **`y2t`'s RST** carries an explanatory **Sealed** note (alongside the
+- **`gkm-msp generate-rst`'s RST** carries an explanatory **Sealed** note (alongside the
   **Abstract Class** note) spelling out the restriction in prose, since
   "must match one of the following" on its own doesn't say *why* the list is
   exhaustive.
@@ -457,8 +457,8 @@ not an error) whenever it detects this, covering both narrowing mechanisms:
   `va.core:Statement`, whose `proposition` offers `iriReference`) each
   excluded it via a bare `$refCurie` override. The check resolves a
   composed base's *effective* properties recursively (through its own
-  `allOf`/`inherits`, mirroring but not sharing code with `y2t.py`'s
-  `flatten_allof`) so it also catches the case through a multi-level
+  `allOf`/`inherits`, mirroring but not sharing code with `generate_rst.py`'s
+  `flatten_all_of`) so it also catches the case through a multi-level
   composition chain.
 
 The check compares the base against the *composed* result of each override,
@@ -517,32 +517,32 @@ namespaces:
    `/ga4gh/schema/vrs/2.2.0/json/Variation`. The local product stays at 1.0.0.
 
 A nested config below the product config raises an error. Unsupported top-level
-keys issue a warning. See [config loading](src/ga4gh/gkm/metaschema/tools/config.py)
-and [source configuration](src/ga4gh/gkm/metaschema/tools/source_config.py).
+keys issue a warning. See [config loading](src/ga4gh/gkm/metaschema/tools/product_config.py)
+and [source configuration](src/ga4gh/gkm/metaschema/tools/schema_config.py).
 
 ### Merging and splitting
 
-`source2mergedjsy` combines definitions into one document. A diamond import
+`gkm-msp generate-merged-schema` combines definitions into one document. A diamond import
 can reach the same source along several paths. Distinct sources defining the
 same class, conflicting paths for an import name, and invalid local definition
 references raise `ValueError` even under optimized Python.
 
-`source2splitjs` keeps protected definitions inside the owner's file. An
+`gkm-msp generate-split-schemas` keeps protected definitions inside the owner's file. An
 internal reference such as `#/$defs/Detail` stays local there. Other references
 use the target owner's output path, including its profile directory when
 applicable. An invalid fragment names the reference and output class.
 
 ## 13. Checking and updating versions
 
-`source2updated` requires a product config. Pass a source file or a directory
+`gkm-msp update-schema-versions` requires a product config. Pass a source file or a directory
 to scan recursively for `*-source.yaml`. From a product repository root, run
 these commands to check the current state, apply the configured versions,
 and check the result.
 
 ```sh
-source2updated --check schema/example
-source2updated schema/example
-source2updated --check --disallow-versioned-refs schema/example
+gkm-msp update-schema-versions --check schema/example
+gkm-msp update-schema-versions schema/example
+gkm-msp update-schema-versions --check --disallow-versioned-refs schema/example
 ```
 
 - Check mode reports stale managed `$id` and `$ref` values with file and line
@@ -559,18 +559,18 @@ source2updated --check --disallow-versioned-refs schema/example
   Expand YAML aliases before updating. Use regular files and literal version
   segments. Linked source files and linked directory arguments are rejected.
 
-See the [update command](src/ga4gh/gkm/metaschema/tools/release_prep/schema_versions.py).
+See the [update command](src/ga4gh/gkm/metaschema/tools/release_prep/update_schema_versions.py).
 
 ## 14. Local release preparation
 
-Run `gkm-release-prep` from a trusted Git checkout. The directory name selects
+Run `gkm-msp prepare-release` from a trusted Git checkout. The directory name selects
 `schema/<product>/metaschema.yaml` and its local version key. Supply a semantic
 version without a leading `v`. For a product without dependencies, start with
 a read-only check.
 
 ```sh
-gkm-release-prep --version 1.1.0 --validate --fail-on-dirty
-gkm-release-prep --version 1.1.0 --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --validate --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --fail-on-dirty
 ```
 
 For one immediate upstream submodule, choose `--upstream-branch BRANCH` or
@@ -586,7 +586,7 @@ updates the local config and sources, runs `make clean` and `make all` in
 
 Review `git status` and `git diff` before committing or retrying. The command
 leaves changes unstaged and does not roll back completed steps on failure.
-See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/cli.py).
+See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/prepare_release.py).
 
 ## Known limitations
 
@@ -616,7 +616,7 @@ See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/cli.py).
 
 ## Testing
 
-- [`tests/test_source_proc_units.py`](tests/test_source_proc_units.py) —
+- [`tests/test_schema_processor.py`](tests/test_schema_processor.py) —
   unit tests for pure helpers and class predicates, plus **structural**
   assertions that the correct closure keyword is emitted per class shape.
 - [`tests/test_schema_validation.py`](tests/test_schema_validation.py) —
@@ -626,7 +626,7 @@ See the [release command](src/ga4gh/gkm/metaschema/tools/release_prep/cli.py).
   accepting composed properties.
 - [`tests/test_gkm_vrs.py`](tests/test_gkm_vrs.py) — build, output-generation,
   ordering, abstract-emission, direct-ref, and `extends`-rejection checks
-  across the in-scope schemas, plus `y2t` rendering checks (e.g. the
+  across the in-scope schemas, plus `gkm-msp generate-rst` rendering checks (e.g. the
   flattened `allOf` property table's handling of `false` narrowings and of a
   property several bases define).
 - [Configuration tests](tests/test_metaschema_config.py) check product discovery,
@@ -650,9 +650,9 @@ Run `prek run --all-files` for formatting and repository checks.
 ## History
 
 - Added optional product configuration while preserving source-only builds.
-  The [property helpers](src/ga4gh/gkm/metaschema/tools/properties.py) now
+  The [property helpers](src/ga4gh/gkm/metaschema/tools/schema_properties.py) now
   handle inherited overrides and composition checks. The public processor
-  and warning imports remain in `tools.source_proc`.
+  and warning imports remain in `tools.schema_processor`.
 
 Behaviors intentionally **removed / changed** during the migration:
 
@@ -665,7 +665,7 @@ Behaviors intentionally **removed / changed** during the migration:
 - Abstract classes briefly emitted `additionalProperties: true`; this was
   **removed** because it defeats `unevaluatedProperties: false` on composed
   classes.
-- `$refCurie` resolution was **ungated from `class_is_container`**: previously
+- `$refCurie` resolution was **ungated from `is_container_class`**: previously
   only abstract "container" classes had their class-level composition refs
   resolved, so concrete composed classes (recipes/profiles) and primitive/array
   aliases leaked unresolved `$refCurie`. Resolution now walks the whole class
@@ -680,12 +680,12 @@ Behaviors intentionally **removed / changed** during the migration:
   `ccv-2022-profile-source.yaml` had two `$ref`s hardcoding a stale
   version/path segment that the fallback silently papered over. Fix: use
   `$refCurie: <namespace>:<Class>` (see [§6](#6-references)).
-- `import_dependencies`/`merge_imported()` now **resolve** import paths
+- `import_dependencies`/`merge_imported_schemas()` now **resolve** import paths
   (`Path.resolve()`) before storing/comparing them. Previously, the same
   imported file reached via two different relative routes (a diamond, e.g.
   `recipes` → `cat-vrs` → `gkm-core` *and* `recipes` → `vrs` → `gkm-core`)
-  compared as two different files and `merge_imported()` raised. Diamond
-  imports are common and expected, not an error. `_register_merge_import` also
+  compared as two different files and `merge_imported_schemas()` raised. Diamond
+  imports are common and expected, not an error. `_register_import_for_merge` also
   now memoizes by resolved path so a diamond doesn't re-walk the same file's
   import subtree once per route that reaches it. Separately, the
   post-merge curie-namespace remapping (which points every curie prefix used
@@ -696,7 +696,7 @@ Behaviors intentionally **removed / changed** during the migration:
   Schema for classes that are actually abstract, rather than being stripped
   unconditionally like the other metaschema-only keywords (see
   [§6](#6-references)). Nothing internal to the processor depended on the
-  stripped behavior — `class_is_abstract()` and everything built on it read
+  stripped behavior — `is_abstract_class()` and everything built on it read
   the flag from the raw source schema, not from `for_js` — so this only
   changes what a consumer of the per-class JSON can observe.
 - **`sealed` reintroduces, as an opt-in, the concretize-to-`oneOf` behavior**
@@ -716,7 +716,7 @@ Behaviors intentionally **removed / changed** during the migration:
   no inheritance mention whatsoever).
 - Every `allOf`-composed class's `.rst` now carries a **Composes:** line
   (the `allOf` equivalent of **Inherits:**) alongside it, and every `allOf`
-  `if`/`then`/`else` member — previously silently dropped by `flatten_allof`
+  `if`/`then`/`else` member — previously silently dropped by `flatten_all_of`
   and entirely invisible in the rendered docs — now renders under a
   **Conditional Constraints** heading, either as a row in an **If
   property.../has value.../then property.../must...** table (when the
@@ -728,7 +728,7 @@ Behaviors intentionally **removed / changed** during the migration:
   docs (e.g. every CCV/ACMG `methodType`-keyed branch on
   `VariantOncogenicityEvidenceLine`/`VariantPathogenicityEvidenceLine`) —
   fixed by `_describe_bounds`.
-- `flatten_allof` (the RST **Information Model** table for `allOf`-composed
+- `flatten_all_of` (the RST **Information Model** table for `allOf`-composed
   classes) now **recurses** into a referenced base that is itself
   `allOf`-composed, rather than reading only its top-level `properties`. A
   two-level composition chain — a profile class composing another profile
@@ -762,13 +762,13 @@ Behaviors intentionally **removed / changed** during the migration:
   this class of bug — schema-covariance-valid, so nothing else catches it —
   gets flagged automatically going forward instead of relying on manual
   audits.
-- `flatten_allof` now handles a property narrowed to the boolean schema
+- `flatten_all_of` now handles a property narrowed to the boolean schema
   `false` (forbidden): it's left out of the **Information Model** table and
-  stays forbidden through further composition. Previously `y2t` crashed on
+  stays forbidden through further composition. Previously `gkm-msp generate-rst` crashed on
   it, since it expected every property schema to be a dict — blocking docs
   generation for any profile that prohibits an inherited property (see
   [§8](#8-outputs)).
-- `flatten_allof` now **combines** a property that several referenced bases
+- `flatten_all_of` now **combines** a property that several referenced bases
   define, instead of letting the last-listed base's schema overwrite the
   others'. The table therefore no longer depends on the order the bases are
   listed in, and shows the property's actual effective type and bounds (see

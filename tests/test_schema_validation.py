@@ -1,6 +1,6 @@
 """Behavioral proof that generated schemas reject unexpected properties.
 
-Unlike the structural checks in test_source_proc_units.py (which assert the
+Unlike the structural checks in test_schema_processor.py (which assert the
 closure *keywords* are emitted), these tests run instances through a real
 draft 2020-12 validator and prove that:
 
@@ -22,7 +22,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
 
 # A minimal, self-contained schema mirroring the recipe pattern: a concrete
 # class composed via allOf from an abstract base plus a local properties block.

@@ -11,13 +11,13 @@ from urllib.parse import urlparse
 
 import yaml
 
-from ga4gh.gkm.metaschema.tools.properties import (
+from ga4gh.gkm.metaschema.tools.schema_config import apply_metaschema_config
+from ga4gh.gkm.metaschema.tools.schema_properties import (
     compose_property,
     merge_inherited_property,
     ref_or_curie_target,
-    schema_offers_irireference,
+    supports_iri_reference,
 )
-from ga4gh.gkm.metaschema.tools.source_config import apply_metaschema_config
 
 SCHEMA_DEF_KEYWORD_BY_VERSION = {
     "https://json-schema.org/draft-07/schema": "definitions",
@@ -59,7 +59,7 @@ class YamlSchemaProcessor:
         """
         # Resolved so schema_fp is canonical everywhere it's compared (e.g. a
         # diamond import reaching the same file via two different relative
-        # routes must compare equal -- see _register_merge_import).
+        # routes must compare equal -- see _register_import_for_merge).
         self.schema_fp = Path(schema_fp).resolve()
         self.imported = root_fp is not None
         self.root_schema_fp = root_fp
@@ -75,16 +75,21 @@ class YamlSchemaProcessor:
         # shared output dirs, not as sibling top-level folders) and every class $id
         # is ``.../<version>/json/XXX/<Class>``. XXX is taken from the filename and
         # must match the $id's final path segment.
-        self.sub_namespace = self._profile_sub_namespace()
+        self.sub_namespace = self._get_profile_subnamespace()
         parent = self.schema_fp.parent
         # schema_root_name = str(self.schema_fp.stem)[:-7]  # removes "-source"
 
-        def _out_fp(key):
+        def _output_path(key):
+            """Locate the output directory for the current profile or base schema.
+
+            :param key: Directory name for an output format.
+            :return: Directory under the source folder.
+            """
             return parent / key / self.sub_namespace if self.sub_namespace else parent / key
 
-        self.yaml_fp = _out_fp(self.yaml_key)
-        self.json_fp = _out_fp(self.json_key)
-        self.def_fp = _out_fp(self.defs_key)
+        self.yaml_fp = _output_path(self.yaml_key)
+        self.json_fp = _output_path(self.json_key)
+        self.def_fp = _output_path(self.defs_key)
         # self.def_fp = self.schema_fp.parent / self.raw_schema.get('def-target', f'def/{schema_root_name}')
         self.namespaces = self.raw_schema.get("namespaces", [])
         self.schema_def_keyword = SCHEMA_DEF_KEYWORD_BY_VERSION[self.raw_schema["$schema"]]
@@ -93,18 +98,21 @@ class YamlSchemaProcessor:
         self.import_dependencies()
         self.strict = self.raw_schema.get("strict", False)
         self.enforce_ordered = self.raw_schema.get("enforce_ordered", self.strict)
-        self._init_from_raw()
+        self._initialize_from_raw_schema()
 
     _PROFILE_SUFFIX = "-profile-source.yaml"
     # Internal marker set on a sealed class's raw def once its oneOf has been
-    # derived -- see _resolve_sealed_classes. Stripped in clean_for_js.
+    # derived -- see _resolve_sealed_classes. Stripped in remove_source_only_annotations.
     _SEALED_MARKER = "_sealed_derived_oneOf"
 
-    def _profile_sub_namespace(self):
+    def _get_profile_subnamespace(self):
         """Sub-namespace ``XXX`` for a ``XXX-profile-source.yaml`` file, else None.
 
         Validates that the ``XXX`` taken from the filename matches the ``XXX`` in
         this schema's own ``$id`` (its final path segment); raises otherwise.
+
+        :return: Profile name, or None for a base source.
+        :raises ValueError: If the filename and schema ID disagree.
         """
         name = self.schema_fp.name
         if not name.endswith(self._PROFILE_SUFFIX):
@@ -125,11 +133,15 @@ class YamlSchemaProcessor:
             )
         return xxx_file
 
-    def _init_from_raw(self):
+    def _initialize_from_raw_schema(self):
+        """Rebuild inheritance, processed definitions, and export data from the raw schema.
+
+        :raises ValueError: If schema processing or validation fails.
+        """
         self._resolve_sealed_classes()
         self.has_children_urls = {}
         self.has_children = {}
-        self.build_inheritance_dicts()
+        self.build_inheritance_maps()
         self.has_protected_members = defaultdict(set)
         self.processed_schema = copy.deepcopy(self.raw_schema)
         self.defs = self.processed_schema.get(self.schema_def_keyword, None)
@@ -137,7 +149,7 @@ class YamlSchemaProcessor:
         self.process_schema()
         self.check_processed_schema()
         self.for_js = copy.deepcopy(self.processed_schema)
-        self.clean_for_js()
+        self.remove_source_only_annotations()
 
     def _resolve_sealed_classes(self):
         """Inject an auto-derived ``oneOf`` into every ``sealed: true``
@@ -147,20 +159,20 @@ class YamlSchemaProcessor:
         closed set of concrete subclasses -- instead of the open contract an
         abstract class has by default.
 
-        Mutates ``self.raw_schema`` in place, before ``build_inheritance_dicts``
+        Mutates ``self.raw_schema`` in place, before ``build_inheritance_maps``
         runs, so the injected ``oneOf`` is picked up by the existing container
-        machinery (``class_is_container``, and y2t's composition rendering)
+        machinery (``is_container_class``, and generate_rst's composition rendering)
         exactly as if it had been hand-authored -- no separate code path
         needed for sealed classes anywhere downstream.
 
         Uses its own local "who inherits from whom" map rather than
-        ``self.has_children`` (not built yet at this point in ``_init_from_raw``)
-        -- same-source only, matching ``build_inheritance_dicts``'s own rule
+        ``self.has_children`` (not built yet at this point in ``_initialize_from_raw_schema``)
+        -- same-source only, matching ``build_inheritance_maps``'s own rule
         that a cross-source ``inherits: namespace:Class`` isn't registered.
 
         Idempotent: a class already resolved carries the internal
-        ``_SEALED_MARKER`` key, so re-running this (``_init_from_raw`` runs a
-        second time from ``merge_imported()``) or merging in an
+        ``_SEALED_MARKER`` key, so re-running this (``_initialize_from_raw_schema`` runs a
+        second time from ``merge_imported_schemas()``) or merging in an
         already-resolved class from a *different* processor instance's
         ``raw_defs`` (``import_dependencies`` builds one instance per import
         edge, so the same class can be independently resolved more than
@@ -226,13 +238,17 @@ class YamlSchemaProcessor:
             cls_def["oneOf"] = [{"$ref": f"#/{self.schema_def_keyword}/{d}"} for d in descendants]
             cls_def[self._SEALED_MARKER] = True
 
-    def build_inheritance_dicts(self):
+    def build_inheritance_maps(self):
+        """Index direct descendants by class name and reference.
+
+        :raises ValueError: If a class or CURIE is malformed.
+        """
         # For all classes:
         #   If an abstract class, register oneOf/anyOf enumerations
         #   If it inherits from a class, register the inheritance
         for cls, cls_def in self.raw_defs.items():
             cls_url = f"#/{self.schema_def_keyword}/{cls}"
-            if self.class_is_container(cls):
+            if self.is_container_class(cls):
                 maps_to_urls = self.has_children_urls.get(cls_url, set())
                 maps_to = self.has_children.get(cls, set())
                 if "oneOf" in cls_def:
@@ -274,7 +290,7 @@ class YamlSchemaProcessor:
             out.update(self.get_all_descendants(descendant))
         return out
 
-    def merge_imported(self):
+    def merge_imported_schemas(self):
         """Merge imported definitions into this processor and rebuild the output schema.
 
         :raises ValueError: If an import name resolves to multiple files, classes collide,
@@ -285,7 +301,7 @@ class YamlSchemaProcessor:
         self.import_locations = {}
         self.import_processors = {}
         self.import_process_order = []
-        self._register_merge_import(self)
+        self._register_import_for_merge(self)
 
         # All classes share one definitions map after merging. Check names
         # before raw_defs.update() can silently replace an earlier definition.
@@ -330,7 +346,7 @@ class YamlSchemaProcessor:
 
         # reprocess raw_schema
         self.raw_defs = self.raw_schema.get(self.schema_def_keyword, None)
-        self._init_from_raw()
+        self._initialize_from_raw_schema()
 
     def _check_local_defs_property(self, obj):
         """Normalize local references in a definition to the root schema's keyword.
@@ -359,7 +375,13 @@ class YamlSchemaProcessor:
             return obj
         return obj
 
-    def _register_merge_import(self, proc, seen=None):
+    def _register_import_for_merge(self, proc, seen=None):
+        """Register each dependency before the source that imports it.
+
+        :param proc: Processor whose imports to traverse.
+        :param seen: Resolved paths already visited in this traversal.
+        :raises ValueError: If one import name refers to multiple files.
+        """
         # ``seen`` memoizes which imported files have already had their own
         # import subtree walked, keyed by resolved schema_fp. A diamond (e.g.
         # cat-vrs importing both gkm-core directly and vrs, which itself
@@ -371,7 +393,7 @@ class YamlSchemaProcessor:
         for name, other in proc.imports.items():
             if other.schema_fp not in seen:
                 seen.add(other.schema_fp)
-                self._register_merge_import(other, seen)
+                self._register_import_for_merge(other, seen)
             if name in self.import_locations:
                 # check that all imports from imported point to same locations
                 if self.import_locations[name] != other.schema_fp:
@@ -447,47 +469,105 @@ class YamlSchemaProcessor:
                         f"or raise the maturity of '{inherited_cls_name}'."
                     )
 
-    def class_is_abstract(self, schema_class):
+    def is_abstract_class(self, schema_class):
+        """Check whether the class is marked abstract.
+
+        :param schema_class: Local or namespace-qualified class name.
+        :return: True if the class is marked abstract.
+        :raises KeyError: If the namespace or class is unknown.
+        :raises ValueError: If the class name has multiple namespace separators.
+        """
         schema_class_def, _ = self.get_local_or_inherited_class(schema_class, raw=True)
         return bool(schema_class_def.get("abstract", False))
 
-    def class_is_container(self, schema_class):
-        cls_def, _ = self.get_local_or_inherited_class(schema_class, raw=True)
-        return self.class_is_abstract(schema_class) and ("oneOf" in cls_def or "anyOf" in cls_def or "allOf" in cls_def)
+    def is_container_class(self, schema_class):
+        """Check whether the class is abstract and composed with oneOf, anyOf, or allOf.
 
-    def class_is_protected(self, schema_class):
+        :param schema_class: Local or namespace-qualified class name.
+        :return: True if the class is abstract and composed with oneOf, anyOf, or allOf.
+        :raises KeyError: If the namespace or class is unknown.
+        :raises ValueError: If the class name has multiple namespace separators.
+        """
+        cls_def, _ = self.get_local_or_inherited_class(schema_class, raw=True)
+        return self.is_abstract_class(schema_class) and ("oneOf" in cls_def or "anyOf" in cls_def or "allOf" in cls_def)
+
+    def is_protected_class(self, schema_class):
+        """Check whether the class is owned by another class via protectedClassOf.
+
+        :param schema_class: Local or namespace-qualified class name.
+        :return: True if the class is owned by another class via protectedClassOf.
+        :raises KeyError: If the namespace or class is unknown.
+        :raises ValueError: If the class name has multiple namespace separators.
+        """
         schema_class_def, _ = self.get_local_or_inherited_class(schema_class, raw=True)
         return "protectedClassOf" in schema_class_def
 
-    def class_is_ga4gh_identifiable(self, schema_class):
+    def is_ga4gh_identifiable_class(self, schema_class):
+        """Check whether the class is assigned a GA4GH identifier prefix.
+
+        :param schema_class: Local or namespace-qualified class name.
+        :return: True if the class is assigned a GA4GH identifier prefix.
+        :raises KeyError: If the namespace or class is unknown.
+        :raises ValueError: If the class name has multiple namespace separators.
+        """
         schema_class_def, _ = self.get_local_or_inherited_class(schema_class, raw=True)
         return "ga4gh" in schema_class_def and "prefix" in schema_class_def["ga4gh"]
 
-    def class_is_passthrough(self, schema_class):
-        if not self.class_is_abstract(schema_class):
+    def is_passthrough_class(self, schema_class):
+        """Check whether the class is abstract and inherits without declaring properties.
+
+        :param schema_class: Local or namespace-qualified class name.
+        :return: True if the class is abstract and inherits without declaring properties.
+        :raises KeyError: If the namespace or class is unknown.
+        :raises ValueError: If the class name has multiple namespace separators.
+        """
+        if not self.is_abstract_class(schema_class):
             return False
         raw_class_definition, _ = self.get_local_or_inherited_class(schema_class, raw=True)
         if "properties" not in raw_class_definition and raw_class_definition.get("inherits", False):
             return True
         return False
 
-    def class_is_primitive(self, schema_class):
+    def is_primitive_class(self, schema_class):
+        """Check whether the class is declared with a type other than object or abstract.
+
+        :param schema_class: Local or namespace-qualified class name.
+        :return: True if the class is declared with a type other than object or abstract.
+        :raises KeyError: If the namespace or class is unknown.
+        :raises ValueError: If the class name has multiple namespace separators.
+        """
         schema_class_def, _ = self.get_local_or_inherited_class(schema_class, raw=True)
         schema_class_type = schema_class_def.get("type", "abstract")
         if schema_class_type not in ["abstract", "object"]:
             return True
         return False
 
-    def class_is_subclass(self, schema_class, parent_class):
+    def is_subclass(self, schema_class, parent_class):
+        """Check membership in the parent class's concrete descendants.
+
+        :param schema_class: Local candidate class name.
+        :param parent_class: Local parent class name.
+        :return: Whether the candidate is a leaf reachable from the parent.
+        """
         schema_class_fragment = f"#/{self.schema_def_keyword}/{schema_class}"
         parent_class_fragment = f"#/{self.schema_def_keyword}/{parent_class}"
-        children = self.concretize_class_ref(parent_class_fragment)
+        children = self.concretize_class_reference(parent_class_fragment)
         return schema_class_fragment in children
 
-    def js_json_dump(self, stream):
+    def write_schema_json(self, stream):
+        """Write the export schema as JSON.
+
+        :param stream: Destination text stream.
+        :raises OSError: If writing fails.
+        """
         json.dump(self.for_js, stream, indent=3, sort_keys=False)
 
-    def js_yaml_dump(self, stream):
+    def write_schema_yaml(self, stream):
+        """Write the export schema as YAML.
+
+        :param stream: Destination text stream.
+        :raises OSError: If writing fails.
+        """
         yaml.dump(self.for_js, stream, sort_keys=False)
 
     def resolve_curie(self, curie):
@@ -508,7 +588,13 @@ class YamlSchemaProcessor:
             )
         return self.namespaces[namespace] + identifier
 
-    def process_property_tree_refs(self, raw_node, processed_node):
+    def process_property_references(self, raw_node, processed_node):
+        """Expand CURIEs and adjust imported references in the processed property tree.
+
+        :param raw_node: Original schema fragment.
+        :param processed_node: Corresponding fragment to update in place.
+        :raises ValueError: If a CURIE is invalid or a reference is ambiguous.
+        """
         if isinstance(raw_node, dict):
             for k, v in raw_node.items():
                 if k.endswith("Curie"):
@@ -530,10 +616,10 @@ class YamlSchemaProcessor:
                         schema_stem = self.schema_fp.stem.split("-")[0]
                         processed_node[k] = str(rel_root / f"{schema_stem}.json{v}")
                 else:
-                    self.process_property_tree_refs(raw_node[k], processed_node[k])
+                    self.process_property_references(raw_node[k], processed_node[k])
         elif isinstance(raw_node, list):
             for raw_item, processed_item in zip(raw_node, processed_node):
-                self.process_property_tree_refs(raw_item, processed_item)
+                self.process_property_references(raw_item, processed_item)
         return
 
     def get_local_or_inherited_class(self, schema_class, raw=False):
@@ -562,18 +648,25 @@ class YamlSchemaProcessor:
         return inherited_class, proc
 
     def get_class_uri(self, schema_class, mode):
-        abs_path = self.get_class_abs_path(schema_class, mode)
+        abs_path = self.get_absolute_class_path(schema_class, mode)
         parsed_url = urlparse(self.id)
         return f"{parsed_url.scheme}://{parsed_url.netloc}{abs_path}"
 
-    def get_class_abs_path(self, schema_class, mode):
+    def get_absolute_class_path(self, schema_class, mode):
+        """Build the class URL path, including any profile and protected-class fragment.
+
+        :param schema_class: Name of the exported or protected class.
+        :param mode: Output format, either json or yaml.
+        :return: Absolute path within the schema namespace.
+        :raises ValueError: If the output format is unsupported.
+        """
         if mode == "json":
             export_key = self.json_key
         elif mode == "yaml":
             export_key = self.yaml_key
         else:
             raise ValueError("mode must be json or yaml")
-        if self.class_is_protected(schema_class):
+        if self.is_protected_class(schema_class):
             frag_containing_class = self.raw_defs[schema_class]["protectedClassOf"]
             class_ref = f"{frag_containing_class}#/{self.schema_def_keyword}/{schema_class}"
         else:
@@ -589,19 +682,27 @@ class YamlSchemaProcessor:
             revised_path = base.joinpath(export_key, class_ref)
         return str(revised_path)
 
-    def _class_registry_for_lost_irireference_check(self) -> dict:
+    def _build_iri_reference_registry(self) -> dict:
         """Map class name -> (raw_def, owning_processor), across this
         processor and its transitive imports. Class names are assumed
         unique across the whole merged system. Used only by the
         LostIriReferenceWarning check below -- kept self-contained here
-        (deliberately not shared with y2t.py's own _class_registry) so this
-        check has no dependency on the rendering module."""
+        (deliberately not shared with generate_rst.py's own _class_registry) so this
+        check has no dependency on the rendering module.
+
+        :return: Class names mapped to raw definitions and their owning processors.
+        """
         cached = getattr(self, "_lost_irireference_registry", None)
         if cached is not None:
             return cached
         registry: dict = {}
 
         def collect(proc, seen):
+            """Register definitions once per processor across the import graph.
+
+            :param proc: Processor to visit.
+            :param seen: Identities of processors already visited.
+            """
             if id(proc) in seen:
                 return
             seen.add(id(proc))
@@ -621,7 +722,7 @@ class YamlSchemaProcessor:
         :param _seen: Classes already visited on the current inheritance path.
         :return: Effective property schemas, or an empty mapping for unknown or repeated classes.
         """
-        registry = self._class_registry_for_lost_irireference_check()
+        registry = self._build_iri_reference_registry()
         if class_name in _seen or class_name not in registry:
             return {}
         raw_def, _owner = registry[class_name]
@@ -653,7 +754,7 @@ class YamlSchemaProcessor:
                 effective[name] = compose_property(effective[name], schema) if name in effective else schema
         return effective
 
-    def _warn_on_lost_irireference_in_composition(self, schema_class: str, raw_class_def: dict) -> None:
+    def _warn_on_lost_iri_reference(self, schema_class: str, raw_class_def: dict) -> None:
         """Warn when a local allOf constraint excludes iriReference from a base property.
 
         Every allOf member must validate. A local restriction can exclude external
@@ -685,7 +786,7 @@ class YamlSchemaProcessor:
             # override that only annotates (or narrows just 'items') keeps
             # whatever the base offers where it doesn't constrain.
             composed = compose_property(base_props[prop], override_schema)
-            if schema_offers_irireference(base_props[prop]) and not schema_offers_irireference(composed):
+            if supports_iri_reference(base_props[prop]) and not supports_iri_reference(composed):
                 warnings.warn(
                     f"'{schema_class}.{prop}' composes a base that offers 'iriReference' "
                     "for this property, but this class's own narrowing no longer does "
@@ -725,19 +826,19 @@ class YamlSchemaProcessor:
                 f"'{schema_class}' to one of {sorted(maturity_levels)}."
             )
 
-        if self.class_is_protected(schema_class):
+        if self.is_protected_class(schema_class):
             containing_class = self.raw_defs[schema_class]["protectedClassOf"]
             self.has_protected_members[containing_class].add(schema_class)
             if containing_class in self.has_children:
                 for descendant in self.get_all_descendants(containing_class):
                     self.has_protected_members[descendant].add(schema_class)
 
-        if self.class_is_primitive(schema_class):
+        if self.is_primitive_class(schema_class):
             # Primitive/type-alias classes (e.g. array aliases) skip the
             # property/composition ref passes below, but may still carry nested
             # $refCurie/$ref values (e.g. under 'items'/'contains'/'anyOf').
             # Resolve them here so they don't leak unresolved into the schema.
-            self.process_property_tree_refs(raw_class_def, processed_class_def)
+            self.process_property_references(raw_class_def, processed_class_def)
             self.processed_classes.add(schema_class)
             return
         inherited_properties = {}
@@ -754,7 +855,7 @@ class YamlSchemaProcessor:
             # inherit ga4gh keys
             if "ga4gh" in processed_class_def or "ga4gh" in inherited_class:
                 if "ga4gh" not in processed_class_def:
-                    if not self.class_is_abstract(schema_class):
+                    if not self.is_abstract_class(schema_class):
                         raise ValueError(
                             f"Concrete class '{schema_class}' inherits a 'ga4gh' "
                             f"identifier config from '{inherits}' but does not define "
@@ -778,16 +879,16 @@ class YamlSchemaProcessor:
         processed_class_properties = processed_class_def.get(prop_k, {})
         processed_class_required = set(processed_class_def.get(req_k, []))
         # Process refs
-        self.process_property_tree_refs(raw_class_properties, processed_class_properties)
+        self.process_property_references(raw_class_properties, processed_class_properties)
         # Resolve refs nested inside any class-level composition keyword. This is
-        # not gated on class_is_container(): concrete allOf/anyOf/oneOf-composed
+        # not gated on is_container_class(): concrete allOf/anyOf/oneOf-composed
         # classes (the recipes/profiles) carry $refCurie values here too, and
         # gating left them unresolved (they leaked into the emitted schema).
         for key in ("allOf", "anyOf", "oneOf"):
             if key in raw_class_def:
-                self.process_property_tree_refs(raw_class_def[key], processed_class_def[key])
+                self.process_property_references(raw_class_def[key], processed_class_def[key])
         if "allOf" in raw_class_def:
-            self._warn_on_lost_irireference_in_composition(schema_class, raw_class_def)
+            self._warn_on_lost_iri_reference(schema_class, raw_class_def)
 
         specialized = []
         for prop, prop_attribs in processed_class_properties.items():
@@ -829,10 +930,10 @@ class YamlSchemaProcessor:
                             f"'{guarded}', define '{prop}' as a new property rather than "
                             "inheriting it."
                         )
-                had_irireference = schema_offers_irireference(merged)
+                had_irireference = supports_iri_reference(merged)
                 # reconcile polymorphic refs when the subclass narrows the type
                 merge_inherited_property(merged, prop_attribs)
-                if had_irireference and not schema_offers_irireference(merged):
+                if had_irireference and not supports_iri_reference(merged):
                     warnings.warn(
                         f"'{schema_class}.{prop}' narrows an inherited property that "
                         "offered 'iriReference' as an alternative, but this class's own "
@@ -876,7 +977,7 @@ class YamlSchemaProcessor:
         # 'type' in source; the processor injects "type": "object" so every
         # emitted class (abstract and concrete alike) is a valid object schema.
         processed_class_def["type"] = "object"
-        if self.class_is_ga4gh_identifiable(schema_class):
+        if self.is_ga4gh_identifiable_class(schema_class):
             prefix = processed_class_def["ga4gh"]["prefix"]
             if not isinstance(prefix, str) or prefix == "":
                 raise ValueError(
@@ -921,7 +1022,7 @@ class YamlSchemaProcessor:
         # properties by default, and emitting additionalProperties: true would
         # mark every property "evaluated", defeating unevaluatedProperties: false
         # on any concrete class that composes the abstract class via allOf.
-        if self.strict and not self.class_is_abstract(schema_class):
+        if self.strict and not self.is_abstract_class(schema_class):
             # allOf/anyOf/oneOf-composed classes need the composition-aware
             # 'unevaluatedProperties'; plain 'additionalProperties' is blind to
             # properties introduced via those applicators and would reject them.
@@ -950,7 +1051,8 @@ class YamlSchemaProcessor:
             for item in node:
                 YamlSchemaProcessor._strip_key(item, key)
 
-    def clean_for_js(self):
+    def remove_source_only_annotations(self):
+        """Strip source metadata and RST markup from the export copy in place."""
         self.for_js.pop("namespaces", None)
         self.for_js.pop("strict", None)
         self.for_js.pop("enforce_ordered", None)
@@ -988,12 +1090,17 @@ class YamlSchemaProcessor:
                     if "description" in p_def:
                         p_def["description"] = self._scrub_rst_markup(p_def["description"])
 
-    def concretize_class_ref(self, cls_url):
-        # Still used by class_is_subclass to walk the inheritance/container tree.
+    def concretize_class_reference(self, cls_url):
+        """Follow inheritance and container edges to their leaves.
+
+        :param cls_url: Class reference to expand.
+        :return: Leaf references, including the input if it has no children.
+        """
+        # Still used by is_subclass to walk the inheritance/container tree.
         children = self.has_children_urls.get(cls_url, None)
         if children is None:
             return {cls_url}
         out = set()
         for child in children:
-            out.update(self.concretize_class_ref(child))
+            out.update(self.concretize_class_reference(child))
         return out

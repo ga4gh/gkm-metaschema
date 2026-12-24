@@ -22,9 +22,9 @@ Use these project conventions when applying the general Python examples below.
 - Exercise public behavior. Separate setup, action, and assertions with blank
   lines. Give tests concise summary docstrings. Use Sphinx fields for Python
   helpers outside the test suite.
-- Cover both source-only and configured products. For `source2updated`,
+- Cover both source-only and configured products. For `gkm-msp update-schema-versions`,
   check that `--check` leaves files unchanged and a second update is stable.
-  Use disposable Git repositories and local submodules for `gkm-release-prep`.
+  Use disposable Git repositories and local submodules for `gkm-msp prepare-release`.
   Never use real credentials or a maintainer’s checkout in release tests.
 - Run `git diff --exit-code -- tests/data` from a clean baseline after tests.
   Install the docs extra, run `python -m scripts.build_docs`, then run

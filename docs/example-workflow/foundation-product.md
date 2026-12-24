@@ -93,7 +93,7 @@ After preparing the `foundation-product` release branch and choosing version
 `1.1.0`, run the release command from the repository root:
 
 ```shell
-gkm-release-prep --version 1.1.0
+gkm-msp prepare-release --version 1.1.0
 ```
 
 The command updates the local version and source URL segments, runs the product

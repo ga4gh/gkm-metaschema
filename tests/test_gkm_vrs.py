@@ -10,17 +10,17 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ga4gh.gkm.metaschema.scripts.source2splitjs import split_defs_to_js
-from ga4gh.gkm.metaschema.scripts.y2t import (
+from ga4gh.gkm.metaschema.scripts.generate_rst import (
     build_cross_references,
     describe_composition_member,
-    flatten_allof,
+    flatten_all_of,
     render_class,
     resolve_cardinality,
     resolve_type,
 )
-from ga4gh.gkm.metaschema.scripts.y2t import main as y2t
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.scripts.generate_rst import main as generate_rst
+from ga4gh.gkm.metaschema.scripts.generate_split_schemas import write_split_schemas
+from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
 
 root = Path(__file__).parent
 GKM_CORE = root / "data/gkm-core/gkm-core-source.yaml"
@@ -121,7 +121,7 @@ def test_abstract_class_has_no_ga4gh_digest(vrs_processor, tmp_path):
     instantiated, so the digest applies only to the concrete subclasses.
     """
     # Ga4ghIdentifiableObject is abstract and defines the ga4gh prefix/inherent.
-    assert vrs_processor.class_is_abstract("Ga4ghIdentifiableObject")
+    assert vrs_processor.is_abstract_class("Ga4ghIdentifiableObject")
     assert "ga4gh" in vrs_processor.processed_schema[vrs_processor.schema_def_keyword]["Ga4ghIdentifiableObject"]
     abstract_rst = _render_one(vrs_processor, "Ga4ghIdentifiableObject", tmp_path)
     assert "GA4GH Digest" not in abstract_rst
@@ -137,13 +137,13 @@ def test_sealed_class_renders_explanatory_note(vrs_processor, tmp_path):
     merely-abstract (not sealed) class gets the Abstract Class note but not
     the Sealed one.
     """
-    assert vrs_processor.class_is_abstract("Variation")
+    assert vrs_processor.is_abstract_class("Variation")
     sealed_rst = _render_one(vrs_processor, "Variation", tmp_path)
     assert "**Abstract Class**" in sealed_rst
     assert "**Sealed**" in sealed_rst
     assert "Variation has a closed, exhaustive set of concrete subclasses" in sealed_rst
 
-    assert vrs_processor.class_is_abstract("Ga4ghIdentifiableObject")
+    assert vrs_processor.is_abstract_class("Ga4ghIdentifiableObject")
     unsealed_rst = _render_one(vrs_processor, "Ga4ghIdentifiableObject", tmp_path)
     assert "**Abstract Class**" in unsealed_rst
     assert "**Sealed**" not in unsealed_rst
@@ -189,7 +189,7 @@ def test_inherits_note_precedes_subclasses(vrs_processor, tmp_path):
 def test_composes_note_for_allof_composed_class(tmp_path):
     """An allOf-composed class (e.g. AmpAscoCapEvidenceLine, which allOf's
     va.core:EvidenceLine plus local narrowing) gets a **Composes:** note --
-    the allOf equivalent of **Inherits:**, which flatten_allof's own
+    the allOf equivalent of **Inherits:**, which flatten_all_of's own
     property-merging doesn't otherwise surface anywhere in the rendered page.
     """
     proc = YamlSchemaProcessor(root / "data/va-spec/aac-2017-profile-source.yaml")
@@ -200,7 +200,7 @@ def test_composes_note_for_allof_composed_class(tmp_path):
 def test_additional_constraints_rendered_for_if_then_allof(tmp_path):
     """allOf `if`/`then` members (AMP/ASCO/CAP's tier-dependent business
     rules on VariantClinicalSignificanceStatement) are entirely invisible to
-    flatten_allof (no top-level $ref or properties key) -- previously
+    flatten_all_of (no top-level $ref or properties key) -- previously
     silently dropped from the rendered docs. Each branch's condition reduces
     to a single "property equals value" pin, so all of them render as rows
     in one **Additional Constraints** table: a const-narrowed nested path
@@ -395,7 +395,7 @@ def test_mappable_concept_anyof_renders_as_concise_sentence(gkm_core_processor, 
 def test_allof_property_narrowed_to_false_is_omitted(tmp_path):
     """An allOf member may forbid a base property with the boolean schema
     ``false`` (``properties: {id: false}``). _merge_property assumed every
-    property schema was a dict, so y2t crashed with "TypeError: argument of
+    property schema was a dict, so generate_rst crashed with "TypeError: argument of
     type 'bool' is not iterable". A forbidden property must instead get no
     row in the Information Model table -- including a base-required one, and
     in a class composing the narrowed class, which can't permit it again.
@@ -440,11 +440,11 @@ def test_allof_property_narrowed_to_false_is_omitted(tmp_path):
     proc = YamlSchemaProcessor(fp)
     defs = proc.processed_schema[proc.schema_def_keyword]
 
-    effective, _required = flatten_allof(defs["NarrowCoding"], proc)
+    effective, _required = flatten_all_of(defs["NarrowCoding"], proc)
     assert effective["id"] is False
     assert effective["name"] is False
     assert effective["code"] == {"type": "string", "description": "The code."}
-    effective, _required = flatten_allof(defs["NarrowerCoding"], proc)
+    effective, _required = flatten_all_of(defs["NarrowerCoding"], proc)
     assert effective["id"] is False
 
     for class_name in ("NarrowCoding", "NarrowerCoding"):
@@ -458,7 +458,7 @@ def test_allof_property_narrowed_to_false_is_omitted(tmp_path):
 def test_allof_false_from_any_referenced_base_is_omitted(tmp_path, narrow_first):
     """allOf is a conjunction, so a property one referenced base forbids
     (``false``) stays forbidden whatever order the bases are listed in.
-    flatten_allof merged referenced bases with setdefault (first base wins),
+    flatten_all_of merged referenced bases with setdefault (first base wins),
     so with Coding listed before NarrowCoding, Coding's ``id`` schema
     displaced NarrowCoding's ``false`` and ``id`` was rendered again.
     """
@@ -499,7 +499,7 @@ def test_allof_false_from_any_referenced_base_is_omitted(tmp_path, narrow_first)
     proc = YamlSchemaProcessor(fp)
     defs = proc.processed_schema[proc.schema_def_keyword]
 
-    effective, _required = flatten_allof(defs["BothCoding"], proc)
+    effective, _required = flatten_all_of(defs["BothCoding"], proc)
     assert effective["id"] is False
     assert effective["code"] == {"type": "string", "description": "The code."}
     # forbidding id keeps every property in the base's order
@@ -556,7 +556,7 @@ def _two_base_composition(tmp_path, first_props, second_props, first_listed):
     fp = tmp_path / "conj-source.yaml"
     fp.write_text(yaml.safe_dump(schema))
     proc = YamlSchemaProcessor(fp)
-    effective, _required = flatten_allof(proc.processed_schema[proc.schema_def_keyword]["Both"], proc)
+    effective, _required = flatten_all_of(proc.processed_schema[proc.schema_def_keyword]["Both"], proc)
     return proc, effective
 
 
@@ -567,7 +567,7 @@ _BOTH_ORDERS = pytest.mark.parametrize("first_listed", ["First", "Second"])
 def test_allof_bases_keep_both_constraints(tmp_path, first_listed):
     """allOf is a conjunction, so when two referenced bases each constrain the
     same property, both constraints apply, whatever order the bases are
-    listed in. flatten_allof kept only the first-listed base's schema (#91)."""
+    listed in. flatten_all_of kept only the first-listed base's schema (#91)."""
     _proc, effective = _two_base_composition(
         tmp_path, {"code": {"pattern": "^[0-9]+-[0-9]$"}}, {"code": {"maxLength": 8}}, first_listed
     )
@@ -577,7 +577,7 @@ def test_allof_bases_keep_both_constraints(tmp_path, first_listed):
 
 
 # narrowing 'thing' to a bare type is intended here
-@pytest.mark.filterwarnings("ignore::ga4gh.gkm.metaschema.tools.source_proc.LostIriReferenceWarning")
+@pytest.mark.filterwarnings("ignore::ga4gh.gkm.metaschema.tools.schema_processor.LostIriReferenceWarning")
 @_BOTH_ORDERS
 def test_allof_bases_narrower_type_wins(tmp_path, first_listed):
     """One base narrows 'thing' to Widget; the other only refines its
@@ -590,7 +590,7 @@ def test_allof_bases_narrower_type_wins(tmp_path, first_listed):
 
 
 # narrowing 'thing' to a bare type is intended here
-@pytest.mark.filterwarnings("ignore::ga4gh.gkm.metaschema.tools.source_proc.LostIriReferenceWarning")
+@pytest.mark.filterwarnings("ignore::ga4gh.gkm.metaschema.tools.schema_processor.LostIriReferenceWarning")
 @_BOTH_ORDERS
 def test_allof_bases_conflicting_types_both_shown(tmp_path, first_listed):
     """Bases narrowing 'thing' to unrelated types must both hold, so the Type
@@ -668,7 +668,7 @@ def test_allof_bases_combining_leaves_bases_unchanged(tmp_path, first_listed):
     for name, ref in (("First", "Widget"), ("Second", "Gadget")):
         own = defs[name]["allOf"][1]["properties"]["things"]
         assert own == {"allOf": [{"contains": {"$ref": f"#/$defs/{ref}"}}]}
-        base_effective, _required = flatten_allof(defs[name], proc)
+        base_effective, _required = flatten_all_of(defs[name], proc)
         assert resolve_type(base_effective["things"]) == f":ref:`{ref}`"
 
 
@@ -676,7 +676,7 @@ def test_allof_bases_combining_leaves_bases_unchanged(tmp_path, first_listed):
 def test_allof_bases_first_listed_description_shown(tmp_path, first_listed):
     """Descriptions are annotations, not constraints, and can't be combined
     meaningfully: when both bases refine one, the first-listed base's is
-    shown (a deterministic choice, documented on flatten_allof)."""
+    shown (a deterministic choice, documented on flatten_all_of)."""
     _proc, effective = _two_base_composition(
         tmp_path, {"code": {"description": "First's code."}}, {"code": {"description": "Second's code."}}, first_listed
     )
@@ -684,7 +684,7 @@ def test_allof_bases_first_listed_description_shown(tmp_path, first_listed):
 
 
 def test_flatten_allof_recurses_through_composed_base(tmp_path):
-    """flatten_allof only read a referenced base's top-level `properties` --
+    """flatten_all_of only read a referenced base's top-level `properties` --
     a single level. DiagnosticEvidenceLine's allOf base, AmpAscoCapEvidenceLine,
     is itself allOf-composed (no flat top-level `properties` of its own; its
     shape comes from composing va.core:EvidenceLine plus local narrowing), so
@@ -696,7 +696,7 @@ def test_flatten_allof_recurses_through_composed_base(tmp_path):
     """
     proc = YamlSchemaProcessor(root / "data/va-spec/aac-2017-profile-source.yaml")
     class_def = proc.processed_schema[proc.schema_def_keyword]["DiagnosticEvidenceLine"]
-    effective, required = flatten_allof(class_def, proc)
+    effective, required = flatten_all_of(class_def, proc)
     assert "targetProposition" in effective  # DiagnosticEvidenceLine's own narrowing
     # properties composed into AmpAscoCapEvidenceLine's own allOf, from both
     # va.core:EvidenceLine (transitively) and AmpAscoCapEvidenceLine itself.
@@ -765,8 +765,8 @@ def _generate_outputs(proc, tmp_path):
     proc.json_fp = tmp_path / proc.json_fp.relative_to(proc.schema_fp.parent)
     proc.def_fp = tmp_path / proc.def_fp.relative_to(proc.schema_fp.parent)
 
-    split_defs_to_js(proc)
-    y2t(proc)
+    write_split_schemas(proc)
+    generate_rst(proc)
 
 
 def test_gkm_core_outputs_generated(tmp_path):
@@ -903,9 +903,7 @@ def _copy_va_spec_data_tree(tmp_path):
 
 
 def _run_make(cwd):
-    """Run ``make`` in ``cwd`` with this venv's console scripts (source2classes,
-    source2splitjs, y2t) on PATH, matching how the real Makefile invokes them.
-    """
+    """Run the product Makefile with the active environment's gkm-msp command."""
     env = os.environ.copy()
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     result = subprocess.run(["make"], cwd=cwd, env=env, capture_output=True, text=True)
@@ -997,7 +995,7 @@ def test_profile_ref_to_base_class_omits_sub_namespace(tmp_path):
     proc = YamlSchemaProcessor(root / "data/va-spec/aac-2017-profile-source.yaml")
     proc.json_fp = tmp_path / proc.json_fp.relative_to(proc.schema_fp.parent)
 
-    split_defs_to_js(proc)
+    write_split_schemas(proc)
 
     amp = json.loads((proc.json_fp / "AmpAscoCapEvidenceLine").read_text())
     evidence_line_ref = amp["allOf"][0]["$ref"]
@@ -1036,7 +1034,7 @@ def test_profile_ref_to_sibling_class_includes_sub_namespace(tmp_path):
     with open(fp, "w") as f:
         yaml.safe_dump(schema, f)
     proc = YamlSchemaProcessor(fp)
-    split_defs_to_js(proc)
+    write_split_schemas(proc)
     first = json.loads((proc.json_fp / "First").read_text())
     second_ref = first["properties"]["second"]["$ref"]
     assert second_ref.endswith("/json/xxxprof/Second")

@@ -8,13 +8,13 @@ from pathlib import Path
 import semver
 import yaml
 
-from ga4gh.gkm.metaschema.tools.config import load_metaschema_config
-from ga4gh.gkm.metaschema.tools.release_prep import schema_versions
-from ga4gh.gkm.metaschema.tools.release_prep.files import write_text_atomically
-from ga4gh.gkm.metaschema.tools.release_prep.upstream import check_worktree, prepare_upstream
+from ga4gh.gkm.metaschema.tools.product_config import load_metaschema_config
+from ga4gh.gkm.metaschema.tools.release_prep import update_schema_versions
+from ga4gh.gkm.metaschema.tools.release_prep.file_operations import write_text_atomically
+from ga4gh.gkm.metaschema.tools.release_prep.upstream_repositories import prepare_upstream_repository, validate_worktree
 
 
-def _version_edit(config: Path, product: str, version: str) -> str:
+def _prepare_version_edit(config: Path, product: str, version: str) -> str:
     """Prepare a single version edit while preserving comments and formatting.
 
     :param config: Product configuration path.
@@ -53,6 +53,21 @@ def _version_edit(config: Path, product: str, version: str) -> str:
     return text[:start] + f"{quote}{version}{quote}" + text[end:]
 
 
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register command options for standalone and unified parsing.
+
+    :param parser: Parser for this command.
+    """
+    parser.add_argument("--version", required=True, help="Product version without a leading v")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--upstream-branch", help="Track this upstream branch in .gitmodules")
+    selection.add_argument("--use-current-upstream-branch", action="store_true", help="Keep the configured branch")
+    selection.add_argument("--skip-upstream", action="store_true", help="Keep the current submodule checkout")
+    parser.add_argument("--upstream-tag", help="Exact reachable tag instead of the highest semantic version")
+    parser.add_argument("--validate", action="store_true", help="Check release inputs using local refs without edits")
+    parser.add_argument("--fail-on-dirty", action="store_true", help="Reject uncommitted changes")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Resolve dependencies, update product versions, rebuild, and verify references.
 
@@ -64,16 +79,22 @@ def main(argv: list[str] | None = None) -> int:
     :raises subprocess.CalledProcessError: If Git or Make fails.
     :raises yaml.YAMLError: If the product YAML cannot be parsed.
     """
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, help="Product version without a leading v")
-    selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--upstream-branch", help="Track this upstream branch in .gitmodules")
-    selection.add_argument("--use-current-upstream-branch", action="store_true", help="Keep the configured branch")
-    selection.add_argument("--skip-upstream", action="store_true", help="Keep the current submodule checkout")
-    parser.add_argument("--upstream-tag", help="Exact reachable tag instead of the highest semantic version")
-    parser.add_argument("--validate", action="store_true", help="Check release inputs using local refs without edits")
-    parser.add_argument("--fail-on-dirty", action="store_true", help="Reject uncommitted changes")
-    args = parser.parse_args(argv)
+    parser = argparse.ArgumentParser(prog="gkm-msp prepare-release", description=__doc__)
+    add_arguments(parser)
+    return run(parser.parse_args(argv))
+
+
+def run(args: argparse.Namespace) -> int:
+    """Resolve dependencies, update product versions, rebuild, and verify references.
+
+    :param args: Parsed command options.
+    :return: Zero on success or one if the source checks fail.
+    :raises ValueError: If release inputs or the working tree are invalid.
+    :raises TypeError: If configuration sections have invalid types.
+    :raises OSError: If files or commands are unavailable.
+    :raises subprocess.CalledProcessError: If Git or Make fails.
+    :raises yaml.YAMLError: If the product YAML cannot be parsed.
+    """
     if args.upstream_tag and not (args.upstream_branch or args.use_current_upstream_branch):
         raise ValueError("--upstream-tag requires an upstream branch selection")
 
@@ -89,10 +110,10 @@ def main(argv: list[str] | None = None) -> int:
     if not any(product.rglob("*-source.yaml")):
         raise ValueError(f"No source schemas under {product}")
 
-    updated = _version_edit(config, repo.name, args.version)
-    check_worktree(repo, args.fail_on_dirty)
+    updated = _prepare_version_edit(config, repo.name, args.version)
+    validate_worktree(repo, args.fail_on_dirty)
     if not args.skip_upstream:
-        prepare_upstream(
+        prepare_upstream_repository(
             repo,
             args.upstream_branch,
             args.use_current_upstream_branch,
@@ -107,23 +128,24 @@ def main(argv: list[str] | None = None) -> int:
 
     write_text_atomically(config, updated)
     source_args = ["--disallow-versioned-refs", str(product)]
-    if schema_versions.main(source_args):
+    if update_schema_versions.main(source_args):
         return 1
 
     for target in ("clean", "all"):
         print(f"Running make {target} in {product.parent}", flush=True)
         subprocess.run(["make", target], cwd=product.parent, check=True)
 
-    return schema_versions.main(["--check", *source_args])
+    return update_schema_versions.main(["--check", *source_args])
 
 
-def cli() -> None:
+def cli(args: argparse.Namespace) -> None:
     """Report release failures and leave the working tree available for review.
 
+    :param args: Parsed command options.
     :raises SystemExit: With the release command's exit status.
     """
     try:
-        result = main()
+        result = run(args)
     except yaml.YAMLError:
         print("Invalid YAML. Check the product config and sources.", file=sys.stderr)
         result = 1

@@ -7,7 +7,7 @@ from pathlib import Path
 import semver
 
 
-def git(repo: Path, *args: str) -> str:
+def run_git(repo: Path, *args: str) -> str:
     """Run Git in a product or submodule checkout.
 
     :param repo: Working directory.
@@ -21,7 +21,7 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=repo, check=True, text=True, capture_output=True).stdout.rstrip("\n")
 
 
-def check_worktree(repo: Path, fail_on_dirty: bool) -> None:
+def validate_worktree(repo: Path, fail_on_dirty: bool) -> None:
     """Report staged, unstaged, and untracked changes before a release.
 
     :param repo: Working tree to inspect.
@@ -29,7 +29,7 @@ def check_worktree(repo: Path, fail_on_dirty: bool) -> None:
     :raises ValueError: If a clean checkout was requested and changes exist.
     :raises subprocess.CalledProcessError: If Git cannot inspect the checkout.
     """
-    if not git(repo, "status", "--porcelain"):
+    if not run_git(repo, "status", "--porcelain"):
         return
 
     message = f"Uncommitted changes in {repo}"
@@ -38,7 +38,7 @@ def check_worktree(repo: Path, fail_on_dirty: bool) -> None:
     print(f"Warning: {message}", file=sys.stderr)
 
 
-def select_tag(tags: list[str], requested: str | None) -> str:
+def select_release_tag(tags: list[str], requested: str | None) -> str:
     """Select an exact tag or the highest semantic version reachable from a branch.
 
     :param tags: Tag names reported by Git for the selected branch.
@@ -63,7 +63,7 @@ def select_tag(tags: list[str], requested: str | None) -> str:
     return max(candidates)[1]
 
 
-def prepare_upstream(
+def prepare_upstream_repository(
     repo: Path,
     branch: str | None,
     current: bool,
@@ -94,15 +94,15 @@ def prepare_upstream(
     if not (branch or current):
         raise ValueError("Choose --upstream-branch, --use-current-upstream-branch, or --skip-upstream")
 
-    entries = git(repo, "config", "--file", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$").splitlines()
+    entries = run_git(repo, "config", "--file", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$").splitlines()
     if len(entries) != 1:
         raise ValueError("Expected exactly one immediate upstream submodule")
     key, path = entries[0].split(" ", 1)
     branch_key = key.removesuffix(".path") + ".branch"
-    selected = git(repo, "config", "--file", ".gitmodules", "--get", branch_key) if current else branch
+    selected = run_git(repo, "config", "--file", ".gitmodules", "--get", branch_key) if current else branch
     if not selected or selected.startswith("-"):
         raise ValueError("Invalid upstream branch")
-    git(repo, "check-ref-format", f"refs/heads/{selected}")
+    run_git(repo, "check-ref-format", f"refs/heads/{selected}")
 
     upstream = (repo / path).resolve()
     if not path or Path(path).is_absolute() or ".." in Path(path).parts or upstream != repo / path or upstream == repo:
@@ -110,7 +110,7 @@ def prepare_upstream(
 
     # The manifest is editable. Verify the path against the indexed gitlink
     # before allowing a checkout or fetch in a nested repository.
-    entry = git(repo, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", path)
+    entry = run_git(repo, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", path)
     if not entry.startswith("160000 ") or entry.partition("\t")[2] != path + "\0":
         raise ValueError(f"Expected a registered Git submodule at {path}")
 
@@ -119,22 +119,25 @@ def prepare_upstream(
     if not (upstream / ".git").exists():
         if validate:
             raise ValueError(f"Initialize upstream submodule {path} before validation")
-        git(repo, "--literal-pathspecs", "submodule", "update", "--init", "--", path)
-    if not (upstream / ".git").exists() or Path(git(upstream, "rev-parse", "--show-toplevel")).resolve() != upstream:
+        run_git(repo, "--literal-pathspecs", "submodule", "update", "--init", "--", path)
+    if (
+        not (upstream / ".git").exists()
+        or Path(run_git(upstream, "rev-parse", "--show-toplevel")).resolve() != upstream
+    ):
         raise ValueError(f"Expected a Git checkout at {upstream}")
 
-    check_worktree(upstream, fail_on_dirty)
+    validate_worktree(upstream, fail_on_dirty)
     ref = f"refs/remotes/origin/{selected}"
     if not validate:
-        git(upstream, "fetch", "--tags", "origin", f"refs/heads/{selected}:{ref}")
+        run_git(upstream, "fetch", "--tags", "origin", f"refs/heads/{selected}:{ref}")
 
-    tags = git(upstream, "tag", "--merged", ref).splitlines()
-    resolved = select_tag(tags, tag)
+    tags = run_git(upstream, "tag", "--merged", ref).splitlines()
+    resolved = select_release_tag(tags, tag)
     print(f"Upstream {path}: {selected} at {resolved}")
     if validate:
         return
 
     # Use the full tag ref so a branch with the same name cannot win.
-    git(upstream, "checkout", "--detach", f"refs/tags/{resolved}")
+    run_git(upstream, "checkout", "--detach", f"refs/tags/{resolved}")
     if not current:
-        git(repo, "config", "--file", ".gitmodules", branch_key, selected)
+        run_git(repo, "config", "--file", ".gitmodules", branch_key, selected)

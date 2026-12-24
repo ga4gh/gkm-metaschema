@@ -22,14 +22,14 @@ $(BUILD_DIR):
 	touch $(BUILD_DIR)/$@
 
 %.classes: %-source.yaml
-	source2classes.py $< >${BUILD_DIR}/$@
+	gkm-msp generate-classes $< >${BUILD_DIR}/$@
 
 %.json-tag: %-source.yaml ${IMPORTS}
-	source2splitjs.py $<
+	gkm-msp generate-split-schemas $<
 	touch $(BUILD_DIR)/$@
 
 %.defs-tag: %-source.yaml ${IMPORTS}
-	y2t.py $<
+	gkm-msp generate-rst $<
 	touch $(BUILD_DIR)/$@
 
 prune-tag: ${TAGS}

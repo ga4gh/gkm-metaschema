@@ -1,12 +1,13 @@
 """Exercise local release preparation with real Git checkouts and Make targets."""
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from ga4gh.gkm.metaschema.tools.release_prep.cli import main
-from ga4gh.gkm.metaschema.tools.release_prep.upstream import select_tag
+from ga4gh.gkm.metaschema.tools.release_prep.prepare_release import main
+from ga4gh.gkm.metaschema.tools.release_prep.upstream_repositories import select_release_tag
 
 
 def git(repo: Path, *args: str) -> str:
@@ -34,6 +35,14 @@ def product(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     git(repo, "commit", "-m", "Initial product")
     monkeypatch.chdir(repo)
     return repo
+
+
+def test_validate_release_command(product: Path) -> None:
+    """Validate a release through the installed command without editing the checkout."""
+    command = Path(sys.executable).parent / "gkm-msp"
+    subprocess.run([command, "prepare-release", "--version", "1.1.0", "--validate", "--fail-on-dirty"], check=True)
+
+    assert not git(product, "status", "--porcelain")
 
 
 def test_prepare_local_release(product: Path) -> None:
@@ -72,8 +81,8 @@ def test_tag_precedence() -> None:
     """Compare semantic versions numerically and prefer final releases over prereleases."""
     tags = ["v1.9.0", "1.10.0", "v1.10.0-ballot.2026-07.1", "unrelated"]
 
-    assert select_tag(tags, None) == "1.10.0"
-    assert select_tag(tags, "v1.9.0") == "v1.9.0"
+    assert select_release_tag(tags, None) == "1.10.0"
+    assert select_release_tag(tags, "v1.9.0") == "v1.9.0"
 
 
 @pytest.fixture

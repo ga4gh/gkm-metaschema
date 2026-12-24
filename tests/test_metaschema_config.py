@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from ga4gh.gkm.metaschema.scripts.source2splitjs import split_defs_to_js
-from ga4gh.gkm.metaschema.tools.config import (
+from ga4gh.gkm.metaschema.scripts.generate_split_schemas import write_split_schemas
+from ga4gh.gkm.metaschema.tools.product_config import (
     SUPPRESS_UNSUPPORTED_KEY_WARNING_ENV,
     find_metaschema_config,
     load_metaschema_config,
 )
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
 
 
 def test_metaschema_config_populates_imports_and_namespaces(
@@ -81,7 +81,7 @@ def test_metaschema_config_uses_concrete_versions_in_js_outputs(
     assert "$refCurie" not in json.dumps(p.for_js)
 
     p.json_fp = tmp_path
-    split_defs_to_js(p)
+    write_split_schemas(p)
 
     generated = (tmp_path / "Example").read_text()
     assert "/ga4gh/schema/vrs/2.2.0/json/Variation" in generated

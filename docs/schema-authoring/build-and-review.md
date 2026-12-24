@@ -4,7 +4,7 @@ Run a read-only check from the repository root. Replace `example` with your
 product directory.
 
 ```shell
-source2updated --check --disallow-versioned-refs schema/example
+gkm-msp update-schema-versions --check --disallow-versioned-refs schema/example
 ```
 
 The command scans `*-source.yaml` files recursively. It reports stale `$id`
@@ -17,7 +17,7 @@ To update configured version segments and rebuild with the product templates,
 run these commands in a trusted checkout.
 
 ```shell
-source2updated --disallow-versioned-refs schema/example
+gkm-msp update-schema-versions --disallow-versioned-refs schema/example
 make -C schema all
 git status --short
 git diff -- schema

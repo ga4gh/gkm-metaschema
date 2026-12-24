@@ -1,15 +1,12 @@
-#!/usr/bin/env python3
-"""convert input .yaml to .rst artifacts"""
+"""Write RST definitions and cross-references."""
 
 import os
-import pathlib
-import sys
 from io import TextIOWrapper
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.tools.schema_processor import YamlSchemaProcessor
 
 templates_dir = Path(__file__).resolve().parents[4] / "templates"
 env = Environment(loader=FileSystemLoader(templates_dir))
@@ -26,8 +23,12 @@ MATURITY_MAPPING: dict[str, tuple[str, str]] = {
 ORDERED_MAPPING: dict[bool, str] = {True: "&#8595;", False: "&#8942;"}
 
 
-def _ref_label(ref: str) -> str:
-    """Class-name label for a $ref path or $refCurie (namespace/path stripped)."""
+def _reference_label(ref: str) -> str:
+    """Class-name label for a $ref path or $refCurie (namespace/path stripped).
+
+    :param ref: Class reference or CURIE.
+    :return: Unqualified class label.
+    """
     frag = ref.split("#")[-1]
     return frag.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
 
@@ -68,9 +69,9 @@ def resolve_type(class_property_definition: dict) -> str:
     if "type" in d:
         return d["type"]
     if "$ref" in d:
-        return f":ref:`{_ref_label(d['$ref'])}`"
+        return f":ref:`{_reference_label(d['$ref'])}`"
     if "$refCurie" in d:
-        return f":ref:`{_ref_label(d['$refCurie'])}`"
+        return f":ref:`{_reference_label(d['$refCurie'])}`"
     if "allOf" in d:
         types: list = []
         for member in d["allOf"]:
@@ -125,7 +126,7 @@ def get_ancestor_with_attributes(class_name: str, proc: YamlSchemaProcessor) -> 
     :param class_name: class name
     :param proc: yaml schema processor
     """
-    if proc.class_is_passthrough(class_name):
+    if proc.is_passthrough_class(class_name):
         raw_def, proc = proc.get_local_or_inherited_class(class_name, raw=True)
         ancestor = raw_def.get("inherits")
         return get_ancestor_with_attributes(ancestor, proc)
@@ -231,7 +232,7 @@ def _class_registry(proc: YamlSchemaProcessor) -> dict:
     Cached on the processor. Used to resolve the base class(es) an allOf-composed
     class refines, so their (already-flattened) properties can be overlaid.
     """
-    cached = getattr(proc, "_y2t_registry", None)
+    cached = getattr(proc, "_rst_registry", None)
     if cached is not None:
         return cached
     reg: dict = {}
@@ -246,12 +247,16 @@ def _class_registry(proc: YamlSchemaProcessor) -> dict:
             collect(imported, seen)
 
     collect(proc, set())
-    proc._y2t_registry = reg
+    proc._rst_registry = reg
     return reg
 
 
-def _ref_class_name(member: dict) -> str | None:
-    """Extract the referenced class name from a $ref (path) or $refCurie member."""
+def _referenced_class_name(member: dict) -> str | None:
+    """Extract the referenced class name from a $ref (path) or $refCurie member.
+
+    :param member: Composition member to inspect.
+    :return: Class name, or None for an inline schema.
+    """
     ref = member.get("$ref") or member.get("$refCurie")
     if not ref:
         return None
@@ -305,7 +310,7 @@ def _type_alternatives(signal: dict) -> set | None:
         return None
     key, value = next(iter(signal.items()))
     if key in ("$ref", "$refCurie"):
-        return {_ref_label(value)}
+        return {_reference_label(value)}
     if key == "type":
         return {f"type:{value}"}
     alternatives = set()
@@ -313,7 +318,7 @@ def _type_alternatives(signal: dict) -> set | None:
         ref = member.get("$ref") or member.get("$refCurie") if isinstance(member, dict) else None
         if not ref or len(member) != 1:
             return None
-        alternatives.add(_ref_label(ref))
+        alternatives.add(_reference_label(ref))
     return alternatives
 
 
@@ -378,7 +383,7 @@ def _conjoin_property(first, second):
     return combined
 
 
-def flatten_allof(class_definition: dict, proc: YamlSchemaProcessor, _seen: frozenset = frozenset()):
+def flatten_all_of(class_definition: dict, proc: YamlSchemaProcessor, _seen: frozenset = frozenset()):
     """Flatten an allOf-composed class to its effective property set.
 
     Overlays each referenced base class's properties (in order) with the local
@@ -401,16 +406,21 @@ def flatten_allof(class_definition: dict, proc: YamlSchemaProcessor, _seen: froz
     doesn't depend on the order the bases are listed in -- except for a
     differing annotation such as ``description``, where the first-listed
     base's is shown. A ``false`` from any base keeps the property forbidden.
+
+    :param class_definition: Composed class to flatten.
+    :param proc: Processor used to resolve base classes.
+    :param _seen: Classes already visited along this composition path.
+    :return: Effective properties and sorted required names.
     """
     registry = _class_registry(proc)
     effective: dict = {}
     required: set = set()
     for member in class_definition.get("allOf", []):
-        base_name = _ref_class_name(member)
+        base_name = _referenced_class_name(member)
         if base_name and base_name in registry and base_name not in _seen:
             base = registry[base_name]
             if "allOf" in base:
-                base_effective, base_required = flatten_allof(base, proc, _seen | {base_name})
+                base_effective, base_required = flatten_all_of(base, proc, _seen | {base_name})
             else:
                 base_effective, base_required = base.get("properties", {}), base.get("required", [])
             for name, attribs in base_effective.items():
@@ -607,7 +617,7 @@ def render_additional_constraints(f, class_definition: dict) -> bool:
     least one of these properties must be present" idiom under one
     **Additional Constraints** heading.
 
-    `flatten_allof` only understands a base `$ref` or a flat `properties`
+    `flatten_all_of` only understands a base `$ref` or a flat `properties`
     member; an `if`/`then` member has neither at its own top level (the
     condition/consequence properties are nested one level deeper), so it's
     silently skipped by the main Information Model table. Without this,
@@ -738,18 +748,21 @@ def _folder_processors(proc: YamlSchemaProcessor) -> list:
     return list(procs.values())
 
 
-def _folder_xref_processors(proc: YamlSchemaProcessor) -> list:
+def _folder_cross_reference_processors(proc: YamlSchemaProcessor) -> list:
     """Every ``*-source.yaml`` in ``proc``'s folder -- base sources AND every
     profile alike -- for computing complete Used in:/Subclasses: cross
     references.
 
     Unlike ``_folder_processors`` (which scopes *rendering* to what a given
-    source's ``y2t`` invocation should write), cross-references must span the
+    source's ``generate_rst`` invocation should write), cross-references must span the
     whole folder regardless of who's rendering: a shared top-level ``def/``
     file (e.g. an imported class several profiles narrow) needs every
     referencing class counted, not just the current invocation's own closure
-    -- otherwise whichever source's ``y2t`` run writes the file last silently
+    -- otherwise whichever source's ``generate_rst`` run writes the file last silently
     drops the other sources' references.
+
+    :param proc: Processor for the source being rendered.
+    :return: Processors for all sibling sources, including the current source.
     """
     procs = {proc.schema_fp.resolve(): proc}
     for src in sorted(proc.schema_fp.parent.glob("*-source.yaml")):
@@ -779,17 +792,21 @@ def _closure_owners(processors: list) -> dict:
     return owners
 
 
-def _collect_ref_names(node, out: set) -> None:
-    """Collect referenced class names from every $ref/$refCurie under ``node``."""
+def _collect_reference_names(node, out: set) -> None:
+    """Collect referenced class names from every $ref/$refCurie under ``node``.
+
+    :param node: Schema fragment to traverse.
+    :param out: Set to update with unqualified class names.
+    """
     if isinstance(node, dict):
         for key, value in node.items():
             if key in ("$ref", "$refCurie") and isinstance(value, str):
-                out.add(_ref_label(value))
+                out.add(_reference_label(value))
             else:
-                _collect_ref_names(value, out)
+                _collect_reference_names(value, out)
     elif isinstance(node, list):
         for item in node:
-            _collect_ref_names(item, out)
+            _collect_reference_names(item, out)
 
 
 def _inherits_from(descendant: str, ancestor: str, parent: dict) -> bool:
@@ -831,7 +848,7 @@ def build_cross_references(owners: dict):
     used_in: dict = {}
     for name, proc in owners.items():
         refs: set = set()
-        _collect_ref_names(proc.processed_schema[proc.schema_def_keyword][name], refs)
+        _collect_reference_names(proc.processed_schema[proc.schema_def_keyword][name], refs)
         for target in refs:
             if target == name or target not in owners:
                 continue
@@ -841,21 +858,29 @@ def build_cross_references(owners: dict):
     return used_in, subclasses
 
 
-def _print_xrefs(f, proc: YamlSchemaProcessor, class_name: str, used_in: dict, subclasses: dict) -> None:
+def _print_cross_references(f, proc: YamlSchemaProcessor, class_name: str, used_in: dict, subclasses: dict) -> None:
     """Append 'Inherits:', 'Composes:', 'Subclasses:', and 'Used in:' :ref:
     lists for a class. 'Inherits:' shows the class's own direct 'inherits'
     target (if any); 'Composes:' is the allOf-composition equivalent -- the
     base class(es) an allOf-composed class builds on via $ref/$refCurie,
     which 'inherits:' doesn't capture since composition is a separate
-    mechanism (see flatten_allof). Both precede 'Subclasses:' (the mirror --
+    mechanism (see flatten_all_of). Both precede 'Subclasses:' (the mirror --
     a class's direct children), regardless of the class's shape (passthrough,
-    primitive, or a normal properties/composition class all call this)."""
+    primitive, or a normal properties/composition class all call this).
+
+    :param f: Destination RST stream.
+    :param proc: Processor that owns the class.
+    :param class_name: Class being documented.
+    :param used_in: Classes referencing each class.
+    :param subclasses: Direct children of each class.
+    :raises OSError: If writing fails.
+    """
     inherits = proc.raw_defs[class_name].get("inherits")
     if isinstance(inherits, str):
-        print("\n**Inherits:** :ref:`" + _ref_label(inherits) + "`", file=f)
+        print("\n**Inherits:** :ref:`" + _reference_label(inherits) + "`", file=f)
     composes = []
     for member in proc.raw_defs[class_name].get("allOf", []):
-        base_name = _ref_class_name(member)
+        base_name = _referenced_class_name(member)
         if base_name and base_name not in composes:
             composes.append(base_name)
     if composes:
@@ -881,7 +906,7 @@ def render_class(
         elif maturity == "trial use":
             print(template.render(info="note", label="Trial Use", modifier=""), file=f)
             print(file=f)
-        if proc.class_is_abstract(class_name):
+        if proc.is_abstract_class(class_name):
             print(
                 "**Abstract Class** — not instantiated directly; concrete subclasses inherit its attributes.\n",
                 file=f,
@@ -896,12 +921,12 @@ def render_class(
                 )
         print("**Computational Definition**\n", file=f)
         print(class_definition["description"], file=f)
-        if proc.class_is_passthrough(class_name):
+        if proc.is_passthrough_class(class_name):
             composition = resolve_composition(class_definition)
             if composition:
                 print("\n**Information Model**\n", file=f)
                 print(composition, file=f)
-            _print_xrefs(f, proc, class_name, used_in, subclasses)
+            _print_cross_references(f, proc, class_name, used_in, subclasses)
             return
         if "heritableProperties" in class_definition:
             p = "heritableProperties"
@@ -915,8 +940,8 @@ def render_class(
             # to render and is a bug.
             p = None
             if not any(k in class_definition for k in ("allOf", "anyOf", "oneOf")):
-                if proc.class_is_primitive(class_name):
-                    _print_xrefs(f, proc, class_name, used_in, subclasses)
+                if proc.is_primitive_class(class_name):
+                    _print_cross_references(f, proc, class_name, used_in, subclasses)
                     return
                 raise ValueError(class_name, class_definition)
         ancestor = proc.raw_defs[class_name].get("inherits")
@@ -929,13 +954,13 @@ def render_class(
         # Abstract classes never carry a GA4GH Digest section: they are not
         # instantiated, so the digest (prefix/inherent) applies only to the
         # concrete subclasses that inherit it.
-        if not proc.class_is_abstract(class_name):
+        if not proc.is_abstract_class(class_name):
             add_ga4gh_digest(class_definition, f)
 
         print("\n**Information Model**", file=f)
         if "allOf" in class_definition:
             # allOf = composition: show the effective (flattened) property table.
-            effective, required = flatten_allof(class_definition, proc)
+            effective, required = flatten_all_of(class_definition, proc)
             if effective:
                 render_information_model(f, effective, required)
             else:
@@ -949,7 +974,7 @@ def render_class(
             composition = resolve_composition(class_definition)
             if composition:
                 print("\n" + composition, file=f)
-        _print_xrefs(f, proc, class_name, used_in, subclasses)
+        _print_cross_references(f, proc, class_name, used_in, subclasses)
 
 
 def main(proc_schema: YamlSchemaProcessor) -> None:
@@ -964,12 +989,12 @@ def main(proc_schema: YamlSchemaProcessor) -> None:
     closure; each render is identical regardless of which source triggers it,
     so writing them all into the same shared top-level dir is a no-op union,
     not a conflict. Used in:/Subclasses: labels are computed over the whole
-    folder (see ``_folder_xref_processors``), not just this invocation's own
+    folder (see ``_folder_cross_reference_processors``), not just this invocation's own
     closure, so they stay complete and build-order-independent even on shared
     files multiple sources render into.
     """
     owners = _closure_owners(_folder_processors(proc_schema))
-    xref_owners = _closure_owners(_folder_xref_processors(proc_schema))
+    xref_owners = _closure_owners(_folder_cross_reference_processors(proc_schema))
     used_in, subclasses = build_cross_references(xref_owners)
     own_def_fp = proc_schema.def_fp
     top_def_fp = own_def_fp.parent if proc_schema.sub_namespace else own_def_fp
@@ -990,14 +1015,15 @@ def main(proc_schema: YamlSchemaProcessor) -> None:
             rst_file.write_text("\n".join(line.rstrip() for line in text.splitlines()).rstrip("\n") + "\n")
 
 
-def cli():
-    source_file = pathlib.Path(sys.argv[1])
-    p = YamlSchemaProcessor(source_file)
-    os.makedirs(p.def_fp, exist_ok=True)
-    if p.defs is None:
-        exit(0)
-    main(p)
+def generate(source_file: Path) -> None:
+    """Write RST definitions and cross-references.
 
-
-if __name__ == "__main__":
-    cli()
+    :param source_file: Path to the source YAML.
+    :raises OSError: If a file cannot be read or written.
+    :raises ValueError: If schema validation fails.
+    """
+    processor = YamlSchemaProcessor(source_file)
+    os.makedirs(processor.def_fp, exist_ok=True)
+    if processor.defs is None:
+        return
+    main(processor)

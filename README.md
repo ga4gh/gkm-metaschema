@@ -136,22 +136,74 @@ locations shown above. Run `make -C schema all` from the product root.
 The templates use the product config and update managed source versions
 before generation. To inspect changes first, run the read-only check below.
 
+The `ga4gh.gkm.metaschema` package installs the `gkm-msp` command.
+Run `gkm-msp --help` to list commands and `gkm-msp prepare-release --help` for release options.
+
 | Command | Result |
 | --- | --- |
-| `jsy2js < FILE` | Convert a YAML document on standard input to JSON. |
-| `source2classes FILE` | List exported classes. |
-| `source2jsy FILE` | Print the processed schema as YAML. |
-| `source2mergedjsy FILE` | Print YAML with imported definitions merged into the source. |
-| `source2splitjs FILE` | Write a JSON Schema file for each exported class. |
-| `y2t FILE` | Generate RST definitions and cross-references. |
-| `source2updated --check schema/example` | Report stale configured versions without editing sources. |
-| `source2updated schema/example` | Update managed version segments in source IDs and references. |
+| `gkm-msp convert-yaml-to-json < FILE` | Convert a YAML document on standard input to JSON. |
+| `gkm-msp generate-classes FILE` | List exported classes. |
+| `gkm-msp generate-schema FILE` | Print the processed schema as YAML. |
+| `gkm-msp generate-merged-schema FILE` | Print YAML with imported definitions merged into the source. |
+| `gkm-msp generate-split-schemas FILE` | Write a JSON Schema file for each exported class. |
+| `gkm-msp generate-rst FILE` | Generate RST definitions and cross-references. |
+| `gkm-msp update-schema-versions --check schema/example` | Report stale configured versions without editing sources. |
+| `gkm-msp update-schema-versions schema/example` | Update managed version segments in source IDs and references. |
 
 The build writes local classes under `json/` and `def/`. A profile such as
 `trial-profile-source.yaml` writes its own classes under `json/trial/` and
 `def/trial/`. Top-level `def/` also contains imported classes and references
 from sibling sources. See the [worked example](docs/example-workflow/index.md)
 for a build you can run in a temporary directory.
+
+### Migrating to the unified CLI
+
+This release removes the standalone commands and their Python modules.
+Reinstall the package, then replace command names in Makefiles, shell
+scripts, and CI jobs. Keep the same source paths and output redirections.
+
+| Existing command | New command |
+| --- | --- |
+| `jsy2js` | `gkm-msp convert-yaml-to-json` |
+| `source2jsy` | `gkm-msp generate-schema` |
+| `source2mergedjsy` | `gkm-msp generate-merged-schema` |
+| `source2splitjs` | `gkm-msp generate-split-schemas` |
+| `source2classes` | `gkm-msp generate-classes` |
+| `y2t` | `gkm-msp generate-rst` |
+
+If you tested the release tooling before this change, replace
+`source2updated` with `gkm-msp update-schema-versions` and `gkm-release-prep`
+with `gkm-msp prepare-release`.
+
+For Python imports under `ga4gh.gkm.metaschema`, replace `tools.source_proc`
+with `tools.schema_processor`. Each script module now matches its subcommand
+with underscores in place of hyphens. For example, use
+`scripts.generate_split_schemas.write_split_schemas` in place of
+`scripts.source2splitjs.split_defs_to_js` and
+`scripts.generate_rst.flatten_all_of` in place of `scripts.y2t.flatten_allof`.
+
+<details>
+<summary>Renamed YamlSchemaProcessor methods</summary>
+
+| Previous method | Replacement |
+| --- | --- |
+| `build_inheritance_dicts` | `build_inheritance_maps` |
+| `merge_imported` | `merge_imported_schemas` |
+| `js_json_dump` | `write_schema_json` |
+| `js_yaml_dump` | `write_schema_yaml` |
+| `clean_for_js` | `remove_source_only_annotations` |
+| `process_property_tree_refs` | `process_property_references` |
+| `get_class_abs_path` | `get_absolute_class_path` |
+| `concretize_class_ref` | `concretize_class_reference` |
+| `class_is_subclass` | `is_subclass` |
+| `class_is_abstract` | `is_abstract_class` |
+| `class_is_container` | `is_container_class` |
+| `class_is_protected` | `is_protected_class` |
+| `class_is_ga4gh_identifiable` | `is_ga4gh_identifiable_class` |
+| `class_is_passthrough` | `is_passthrough_class` |
+| `class_is_primitive` | `is_primitive_class` |
+
+</details>
 
 ### Preparing a release
 
@@ -160,8 +212,8 @@ For a product without an upstream submodule, validate locally, prepare the
 release, and inspect the changes.
 
 ```sh
-gkm-release-prep --version 1.1.0 --validate --fail-on-dirty
-gkm-release-prep --version 1.1.0 --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --validate --fail-on-dirty
+gkm-msp prepare-release --version 1.1.0 --fail-on-dirty
 git status --short
 git diff
 ```
