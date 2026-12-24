@@ -112,3 +112,28 @@ def test_missing_tag_preserves_product(downstream: Path) -> None:
         main(["--version", "1.1.0", "--upstream-branch", "main", "--upstream-tag", "v9.9.9"])
 
     assert not git(Path.cwd(), "status", "--porcelain")
+
+
+def test_release_requires_registered_submodule(product: Path) -> None:
+    """Reject a manifest that points to an unrelated checkout inside the product."""
+    (product / ".gitmodules").write_text('[submodule "unrelated"]\n path = other\n branch = main\n')
+    other = product / "other"
+    other.mkdir()
+    git(other, "init", "-b", "main")
+
+    with pytest.raises(ValueError, match="registered Git submodule"):
+        main(["--version", "1.1.0", "--use-current-upstream-branch"])
+
+    assert not git(product, "diff", "--name-only")
+
+
+def test_release_rejects_linked_build_script(product: Path) -> None:
+    """Do not run a Makefile redirected outside the schema checkout."""
+    makefile = product / "schema/Makefile"
+    makefile.rename(product / "other.mk")
+    makefile.symlink_to(product / "other.mk")
+
+    with pytest.raises(ValueError, match="local product"):
+        main(["--version", "1.1.0"])
+
+    assert not (product / "schema/steps").exists()

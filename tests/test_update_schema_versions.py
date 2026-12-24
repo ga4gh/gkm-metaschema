@@ -151,3 +151,40 @@ def test_invalid_batch_preserves_other_sources(schema_case_root: Path, tmp_path:
     assert update_schema_versions([str(product)]) == 1
 
     assert source.read_bytes() == before
+
+
+def test_rejects_non_version_paths(tmp_path: Path) -> None:
+    """Keep a configured path from becoming part of a source URL."""
+    product = tmp_path / "schema/example"
+    product.mkdir(parents=True)
+    (product / "metaschema.yaml").write_text("versions: {example: ../other}\n")
+    source = product / "example-source.yaml"
+    source.write_text("$id: /ga4gh/schema/example/1.0.0/example\n")
+
+    with pytest.raises(ValueError, match="Invalid version segment"):
+        update_schema_versions([str(source)])
+
+    assert "1.0.0" in source.read_text()
+
+
+def test_rejects_symlinked_directory(tmp_path: Path) -> None:
+    """Prevent a directory argument from redirecting updates to another checkout."""
+    link = tmp_path / "linked"
+    link.symlink_to(tmp_path, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="symbolic link"):
+        update_schema_versions([str(link)])
+
+
+def test_rejects_shared_yaml_offsets(tmp_path: Path) -> None:
+    """A reference alias must never cause an edit to the example that defines it."""
+    product = tmp_path / "schema/example"
+    product.mkdir(parents=True)
+    (product / "metaschema.yaml").write_text("versions: {example: 2.0.0}\n")
+    source = product / "example-source.yaml"
+    source.write_text("example: &link /ga4gh/schema/example/1.0.0/json/A\n$ref: *link\n")
+
+    with pytest.raises(ValueError, match="expand YAML aliases"):
+        update_schema_versions([str(source)])
+
+    assert "1.0.0" in source.read_text()

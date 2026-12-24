@@ -32,6 +32,8 @@ def _version_edit(config: Path, product: str, version: str) -> str:
         raise ValueError(f"Expected a local versions.{product} entry in {config}")
 
     text = config.read_bytes().decode("utf-8")
+    if any(isinstance(token, yaml.tokens.AliasToken) for token in yaml.scan(text, Loader=yaml.SafeLoader)):
+        raise ValueError("Expand YAML aliases in the product configuration before release")
     root = yaml.compose(text, Loader=yaml.SafeLoader)
     values = [
         value
@@ -80,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
     config = product / "metaschema.yaml"
     if not (repo / ".git").exists() or not config.is_file() or not (product.parent / "Makefile").is_file():
         raise ValueError(f"Run from the product repository root with schema/Makefile and {config}")
+    # Downstream repositories may link to sibling dependencies. A release
+    # must only edit the local product and run its own schema Makefile.
+    if product.resolve() != product or (product.parent / "Makefile").is_symlink():
+        raise ValueError("Expected a local product directory and schema Makefile")
     if not any(product.rglob("*-source.yaml")):
         raise ValueError(f"No source schemas under {product}")
 
@@ -118,7 +124,10 @@ def cli() -> None:
     """
     try:
         result = main()
-    except (OSError, ValueError, TypeError, subprocess.CalledProcessError, yaml.YAMLError) as error:
+    except yaml.YAMLError:
+        print("Invalid YAML. Check the product config and sources.", file=sys.stderr)
+        result = 1
+    except (OSError, ValueError, TypeError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         result = 1
 

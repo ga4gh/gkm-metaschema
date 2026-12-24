@@ -16,7 +16,9 @@ def git(repo: Path, *args: str) -> str:
     :raises subprocess.CalledProcessError: If Git exits unsuccessfully.
     :raises OSError: If the command cannot start.
     """
-    return subprocess.run(["git", *args], cwd=repo, check=True, text=True, stdout=subprocess.PIPE).stdout.rstrip("\n")
+    # Git diagnostics may contain a credential-bearing remote URL. Keep them
+    # out of release logs and report the failed operation through the CLI.
+    return subprocess.run(["git", *args], cwd=repo, check=True, text=True, capture_output=True).stdout.rstrip("\n")
 
 
 def check_worktree(repo: Path, fail_on_dirty: bool) -> None:
@@ -82,6 +84,8 @@ def prepare_upstream(
     :raises OSError: If the checkout cannot be accessed.
     """
     manifest = repo / ".gitmodules"
+    if manifest.is_symlink():
+        raise ValueError("Expected a local .gitmodules file")
     if not manifest.exists():
         if branch or current or tag or (repo / "schema/submodules").is_dir():
             raise ValueError("Expected .gitmodules for the upstream product")
@@ -96,17 +100,26 @@ def prepare_upstream(
     key, path = entries[0].split(" ", 1)
     branch_key = key.removesuffix(".path") + ".branch"
     selected = git(repo, "config", "--file", ".gitmodules", "--get", branch_key) if current else branch
+    if not selected or selected.startswith("-"):
+        raise ValueError("Invalid upstream branch")
     git(repo, "check-ref-format", f"refs/heads/{selected}")
 
     upstream = (repo / path).resolve()
-    if not upstream.is_relative_to(repo) or upstream == repo:
+    if not path or Path(path).is_absolute() or ".." in Path(path).parts or upstream != repo / path or upstream == repo:
         raise ValueError(f"Invalid submodule path: {path}")
+
+    # The manifest is editable. Verify the path against the indexed gitlink
+    # before allowing a checkout or fetch in a nested repository.
+    entry = git(repo, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", path)
+    if not entry.startswith("160000 ") or entry.partition("\t")[2] != path + "\0":
+        raise ValueError(f"Expected a registered Git submodule at {path}")
+
     # Git may leave an empty directory for an uninitialized submodule. Running
     # git there would otherwise operate on the parent product repository.
     if not (upstream / ".git").exists():
         if validate:
             raise ValueError(f"Initialize upstream submodule {path} before validation")
-        git(repo, "submodule", "update", "--init", "--", path)
+        git(repo, "--literal-pathspecs", "submodule", "update", "--init", "--", path)
     if not (upstream / ".git").exists() or Path(git(upstream, "rev-parse", "--show-toplevel")).resolve() != upstream:
         raise ValueError(f"Expected a Git checkout at {upstream}")
 
