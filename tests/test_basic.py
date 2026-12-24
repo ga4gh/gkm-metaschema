@@ -1,3 +1,5 @@
+"""Check VRS processing, imports, and generated artifacts."""
+
 import io
 import json
 import re
@@ -73,6 +75,7 @@ def test_class_create():
 
 
 def test_docs_create(tmp_path):
+    """Compare generated Allele documentation with the VRS fixture."""
     proc = YamlSchemaProcessor(root / "data/vrs/vrs-source.yaml")
     expected = proc.def_fp / "Allele.rst"
     proc.def_fp = tmp_path
