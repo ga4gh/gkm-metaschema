@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Write a schema artifact for each exported class."""
 
 import argparse
 import copy
@@ -14,12 +15,15 @@ parser.add_argument("infile")
 
 
 def _redirect_refs(obj: dict | list, dest_path: Path, root_proc: YamlSchemaProcessor, mode: str) -> dict | list:
-    """Process the list of references and returns the list of classes
+    """Rewrite nested references for a single output artifact.
 
-    :param obj: list of schema objects
-    :param dest_path: destination output path
-    :param root_proc: the root YamlSchemaProcessor
-    :param mode: output mode of "json" or "yaml"
+    :param obj: Schema value to traverse. Dictionaries are updated in place.
+    :param dest_path: Output path whose filename identifies the containing class.
+    :param root_proc: Processor that owns the class and its imports.
+    :param mode: Output format, either "json" or "yaml".
+    :return: The value with references redirected to the target artifacts.
+    :raises ValueError: If a reference is malformed, its class cannot be found
+        in the imports, or the output mode is invalid.
     """
     frag_re = re.compile(r"(/\$defs|definitions)/(\w+)")
     if isinstance(obj, list):
@@ -35,9 +39,12 @@ def _redirect_refs(obj: dict | list, dest_path: Path, root_proc: YamlSchemaProce
                     fragment = ""
                 else:
                     raise ValueError("Expected only one fragment operator.")
+
                 if fragment:
                     m = frag_re.match(fragment)
-                    assert m is not None
+                    if m is None:
+                        raise ValueError(f"Invalid $ref fragment in {v!r} while generating {dest_path.name}")
+
                     ref_class = m.group(2)
                 else:
                     ref_class = ref.split("/")[-1].split(".")[0]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""convert yaml on stdin to json on stdout"""
+"""Resolve schema imports, inheritance, and references for artifact generation."""
 
 import copy
 import json
@@ -104,6 +104,8 @@ def _compose_property(base, override):
 
 
 class YamlSchemaProcessor:
+    """Load a source schema and resolve its dependencies for schema and documentation generation."""
+
     def __init__(self, schema_fp, root_fp=None):
         # Resolved so schema_fp is canonical everywhere it's compared (e.g. a
         # diamond import reaching the same file via two different relative
@@ -321,18 +323,28 @@ class YamlSchemaProcessor:
         return out
 
     def merge_imported(self):
-        # register all import namespaces and create process order
-        # note: relying on max_recursion_depth errors and not checking for cyclic imports
+        """Merge imported definitions into this processor and rebuild the output schema.
+
+        :raises ValueError: If an import name resolves to multiple files, classes collide,
+            references are invalid, or the merged schema fails validation.
+        """
+        # Register dependencies before their importers. A diamond import can
+        # reach the same source twice, so registration tracks resolved paths.
         self.import_locations = {}
         self.import_processors = {}
         self.import_process_order = []
         self._register_merge_import(self)
 
-        # check that all classes defined in imports are unique
+        # All classes share one definitions map after merging. Check names
+        # before raw_defs.update() can silently replace an earlier definition.
         defined_classes = self.processed_classes
         for key in self.import_process_order:
             other = self.import_processors[key]
-            assert len(defined_classes & other.processed_classes) == 0
+            duplicates = defined_classes & other.processed_classes
+            if duplicates:
+                names = ", ".join(sorted(duplicates))
+                raise ValueError(f"Import {other.schema_fp} defines duplicate classes: {names}")
+
             defined_classes.update(other.processed_classes)
 
         # Every curie prefix declared anywhere in the merged content -- by
@@ -369,6 +381,12 @@ class YamlSchemaProcessor:
         self._init_from_raw()
 
     def _check_local_defs_property(self, obj):
+        """Normalize local references in a definition to the root schema's keyword.
+
+        :param obj: Definition or nested value to update in place.
+        :return: The updated value.
+        :raises ValueError: If a reference points outside local definitions.
+        """
         try:
             for k, v in obj.items():
                 if isinstance(v, dict):
@@ -380,7 +398,9 @@ class YamlSchemaProcessor:
                     obj[k] = l
                 elif isinstance(v, str) and k == "$ref":
                     match = defs_re.match(v)
-                    assert match, v
+                    if not match:
+                        raise ValueError(f"Expected a local $ref under #/$defs/ or #/definitions/, got {v!r}")
+
                     if match.group(1) != self.schema_def_keyword:
                         obj[k] = re.sub(re.escape(match.group(1)), self.schema_def_keyword, v)
         except AttributeError:

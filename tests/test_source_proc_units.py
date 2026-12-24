@@ -1,9 +1,8 @@
-"""Unit tests for YamlSchemaProcessor pure helpers and class predicates.
+"""Test processor validation, inheritance, and reference resolution.
 
-These lock in behavior that the higher-level build tests exercise only
-indirectly: RST scrubbing, CURIE resolution, the class-classification
-predicates under the abstract/concrete convention, and the additionalProperties
-policy (open on abstract, closed on strict concrete classes).
+Build tests exercise RST cleanup, CURIE resolution, and class rules indirectly.
+These tests also check why class type matters for validation. Abstract classes
+allow extra properties, while strict concrete classes reject them.
 """
 
 import warnings
@@ -11,8 +10,8 @@ import warnings
 import pytest
 import yaml
 
-from ga4gh.gkm.metaschema.tools.source_proc import LostIriReferenceWarning
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.scripts.source2splitjs import split_defs_to_js
+from ga4gh.gkm.metaschema.tools.source_proc import LostIriReferenceWarning, YamlSchemaProcessor
 
 
 def _build_parent_child(tmp_path, parent_type_prop, child_type_prop):
@@ -272,6 +271,35 @@ def _build_ref_schema(tmp_path, ref_value):
     with open(fp, "w") as f:
         yaml.safe_dump(schema, f)
     return YamlSchemaProcessor(fp)
+
+
+def test_merge_rejects_duplicate_classes(tmp_path):
+    """Report the imported file and all duplicate class names in sorted order."""
+    source = _build_ref_schema(tmp_path, "#/$defs/Other").schema_fp
+    schema = yaml.safe_load(source.read_text())
+    schema["imports"] = {"refs": source.name}
+    root = tmp_path / "root-source.yaml"
+    root.write_text(yaml.safe_dump(schema))
+    proc = YamlSchemaProcessor(root)
+
+    with pytest.raises(ValueError, match="refs-source.yaml defines duplicate classes: Main, Other"):
+        proc.merge_imported()
+
+
+def test_merge_rejects_non_definition_ref(tmp_path):
+    """Reject a local reference outside the definitions during a merge."""
+    proc = _build_ref_schema(tmp_path, "#/properties/other")
+
+    with pytest.raises(ValueError, match="local .*#/properties/other"):
+        proc.merge_imported()
+
+
+def test_split_rejects_invalid_fragment(tmp_path):
+    """Identify the invalid reference and the class being written."""
+    proc = _build_ref_schema(tmp_path, "#/properties/other")
+
+    with pytest.raises(ValueError, match="#/properties/other.*Main"):
+        split_defs_to_js(proc)
 
 
 def test_bare_ref_is_rejected(tmp_path):
