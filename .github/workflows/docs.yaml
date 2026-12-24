@@ -1,0 +1,98 @@
+name: Publish docs
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "*"
+
+permissions: {}
+
+concurrency:
+  group: docs-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: |
+          uv sync --extra docs
+          # Pin the Zensical fork of mike, which is not published on PyPI.
+          uv pip install git+https://github.com/squidfunk/mike.git@c6935e99fd13a3a4e752393febf08f69940e337c
+
+      - name: Generate documentation
+        run: uv run python -m scripts.build_docs
+
+      - name: Verify documentation build
+        run: |
+          uv run zensical build --clean --strict
+          test -f site/index.html
+
+      - name: Publish versioned documentation
+        env:
+          GIT_REF_NAME: ${{ github.ref_name }}
+          GIT_REF_TYPE: ${{ github.ref_type }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config credential.https://github.com.helper '!gh auth git-credential'
+
+          if [[ "$GIT_REF_TYPE" == "branch" ]]; then
+            uv run mike deploy --push latest
+            uv run mike set-default --push latest
+          else
+            # Each version occupies one directory alongside mike's root files.
+            case "$GIT_REF_NAME" in
+              latest|index.html|versions.json|.*|-*|*/*)
+                echo "Tag conflicts with a reserved documentation path." >&2
+                exit 1
+                ;;
+            esac
+            uv run mike deploy --push -- "$GIT_REF_NAME"
+          fi
+
+      # Pushes made with GITHUB_TOKEN do not trigger a Pages branch build.
+      - name: Export all published versions
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages"
+          git archive gh-pages | tar -x -C "$RUNNER_TEMP/pages"
+          test -f "$RUNNER_TEMP/pages/index.html"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
