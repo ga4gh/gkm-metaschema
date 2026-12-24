@@ -16,6 +16,8 @@ classifiers = [
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
     "Topic :: Scientific/Engineering :: Medical Science Apps.",
 ]
@@ -36,12 +38,8 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
-dev = [
-    "pytest",
-    "jsonschema>=4.18",
-    "ruff==0.14.10",
-    "pre-commit~=4.1.0",
-]
+tests = ["pytest", "jsonschema>=4.18"]
+dev = ["ruff==0.17.8", "prek==0.6.2"]
 
 [project.urls]
 Homepage = "https://github.com/ga4gh/gkm-metaschema"
@@ -67,6 +65,8 @@ requires = ["setuptools>=65.3", "setuptools_scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [tool.ruff]
+src = ["src"]
+include = ["*.py", "*.pyi", "pyproject.toml"]
 line-length = 120
 target-version = "py312"
 

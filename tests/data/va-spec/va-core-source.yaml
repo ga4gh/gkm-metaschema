@@ -278,14 +278,14 @@ $defs:
         $comment: >-
           The need for subtype is not yet clear, though the content that could be added to this
           leaving this field in draft is obvious. Leaving in draft until this sees regular use.
+
+          This attribute can be used to report a specific type for the Document, in cases where a model
+          does not define Document subclasses for this purpose.  Implementers can define their own set
+          of document type codes/terms, to match the needs of their application.
         type: string
         description: >-
           A specific type of document that a Document instance represents (e.g.  'publication',
           'patent', 'pathology report')
-        $comment: >-
-          This attribute can be used to report a specific type for the Document, in cases where a model
-          does not define Document subclasses for this purpose.  Implementers can define their own set
-          of document type codes/terms, to match the needs of their application.
       title:
         type: string
         description: The official title given to the document by its authors.
@@ -399,16 +399,17 @@ $defs:
       score:
         type: number
         maturity: draft
-        $comment: Marking this property draft until we resolve ga4gh/va-spec#xxx.
+        $comment: >-
+          Marking this property draft until we resolve ga4gh/va-spec#xxx.
+
+          The 'score' attribute serves the same purpose as 'strength', but allows for a quantitative assessment based
+          on a numerical score.
         description: >-
           A quantitative score that indicates the strength of a Proposition's assessment in the direction indicated
           (i.e. how strongly supported or disputed the Proposition is believed to be). Depending on its implementation,
           a score may reflect how *confident* that agent is that the Proposition is true or false, or the *strength of
           evidence* they believe supports or disputes it. Instructions for how to interpret the meaning of a given score
           may be gleaned from the method or document referenced in 'specifiedBy' attribute.
-        $comment: >-
-          The 'score' attribute serves the same purpose as 'strength', but allows for a quantitative assessment based
-          on a numerical score.
       classification:
         $refCurie: gkm.core:MappableConcept
         description: >-
@@ -557,17 +558,18 @@ $defs:
         description: MUST be "DataSet".
       datasetType:
         maturity: draft
-        $comment: the need for a DataSet subtype is not yet clear. Leaving in draft until then.
+        $comment: >-
+          the need for a DataSet subtype is not yet clear. Leaving in draft until then.
+
+          This attribute can be used to report a specific type for the DataSet,
+          in cases where a model does not define DataSet subclasses for this purpose.
+          Implementers can define their own set of data set type codes/terms, to match
+          the needs of the domain or application.
         type: string
         description: >-
           A specific type of data set the DataSet instance represents (e.g. a
           'clinical data set', a 'sequencing data set', a 'gene expression data set',
           a 'genome annotation data set')
-        $comment: >-
-          This attribute can be used to report a specific type for the DataSet,
-          in cases where a model does not define DataSet subclasses for this purpose.
-          Implementers can define their own set of data set type codes/terms, to match
-          the needs of the domain or application.
       reportedIn:
         oneOf:
           - $ref: "#/$defs/Document"
