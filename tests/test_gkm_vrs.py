@@ -54,6 +54,8 @@ def _iter_dicts(node):
 
 
 def _assert_no_extends(schema):
+    # Subclasses specialize a property by reusing its name. The old extends
+    # syntax allowed renaming it and should never appear in processed output.
     for d in _iter_dicts(schema):
         assert "extends" not in d, "'extends' should not survive processing"
 
@@ -758,6 +760,8 @@ def test_statement_proposition_retains_irireference(tmp_path):
 
 def _generate_outputs(proc, tmp_path):
     """Keep shared and profile output paths relative to the test directory."""
+    # Each test starts with an empty directory. Sources built in the same test
+    # share json/ and def/, including any nested profile directories.
     proc.json_fp = tmp_path / proc.json_fp.relative_to(proc.schema_fp.parent)
     proc.def_fp = tmp_path / proc.def_fp.relative_to(proc.schema_fp.parent)
 
@@ -767,12 +771,14 @@ def _generate_outputs(proc, tmp_path):
 
 def test_gkm_core_outputs_generated(tmp_path):
     """Generate GKM Core artifacts for concrete and abstract classes."""
+    # Building VRS exercises GKM Core as an import but never writes its own split files.
     proc = YamlSchemaProcessor(GKM_CORE)
 
     _generate_outputs(proc, tmp_path)
 
     assert (proc.json_fp / "Coding").exists()
     assert (proc.def_fp / "Coding.rst").exists()
+    # Abstract classes such as Entity still get a schema alongside concrete classes.
     assert (proc.json_fp / "Entity").exists()
 
 
@@ -784,6 +790,7 @@ def test_vrs_outputs_generated(tmp_path):
 
     assert (proc.json_fp / "Allele").exists()
     assert (proc.def_fp / "Allele.rst").exists()
+    # Variation is abstract and must still be available as a reference target.
     assert (proc.json_fp / "Variation").exists()
 
 
@@ -796,6 +803,8 @@ def test_catvrs_outputs_generated(tmp_path):
     assert (cat.json_fp / "CategoricalVariant").exists()
     assert (cat.def_fp / "CategoricalVariant.rst").exists()
 
+    # Recipes shares Cat-VRS's output directory. A second build must leave
+    # CategoricalVariant.rst in place.
     rec = YamlSchemaProcessor(RECIPES)
 
     _generate_outputs(rec, tmp_path)
@@ -821,6 +830,8 @@ def test_va_spec_base_outputs_generated(tmp_path):
     assert (de.json_fp / "Condition").exists()
     assert (de.def_fp / "Condition.rst").exists()
 
+    # VA Core and domain-entities both write to va-spec/def/. Condition belongs
+    # to domain-entities and must survive the VA Core build.
     vc = YamlSchemaProcessor(VA_CORE)
 
     _generate_outputs(vc, tmp_path)
@@ -850,8 +861,12 @@ def test_profile_def_contains_only_own_classes(tmp_path):
     own_json_classes = {p.name for p in proc.json_fp.iterdir()}
     own_def_classes = {p.stem for p in proc.def_fp.glob("*.rst")}
 
+    # Checking for a nonempty directory would miss a profile that accidentally
+    # rendered its entire import tree. Split JSON gives us the classes it owns.
     assert own_def_classes == own_json_classes
 
+    # EvidenceLine comes from VA Core and Coding from GKM Core. Both belong
+    # in the shared def/ directory, one level above def/aac-2017/.
     assert "EvidenceLine" not in own_def_classes
     assert "Coding" not in own_def_classes
     top_def_fp = proc.def_fp.parent
@@ -863,6 +878,9 @@ def test_cross_references_span_whole_folder_not_just_rendering_source(tmp_path):
     """Include references from sibling profiles when rendering a single profile."""
     aac = YamlSchemaProcessor(root / "data/va-spec/aac-2017-profile-source.yaml")
 
+    # Render only AAC. If "Used in" depended on the last profile built,
+    # Coding.rst would omit references from ACMG and CCV. See the history
+    # of folder-wide cross-references in METASCHEMA_BEHAVIOR.md.
     _generate_outputs(aac, tmp_path)
 
     coding_rst = (aac.def_fp.parent / "Coding.rst").read_text()
@@ -983,6 +1001,9 @@ def test_profile_ref_to_base_class_omits_sub_namespace(tmp_path):
 
     amp = json.loads((proc.json_fp / "AmpAscoCapEvidenceLine").read_text())
     evidence_line_ref = amp["allOf"][0]["$ref"]
+
+    # The target's owner determines the path. EvidenceLine belongs to VA Core
+    # even though AmpAscoCapEvidenceLine references it from aac-2017.
     assert evidence_line_ref.endswith("/json/EvidenceLine")
     assert "/aac-2017/" not in evidence_line_ref
 
