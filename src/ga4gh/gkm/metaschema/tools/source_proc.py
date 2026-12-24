@@ -17,6 +17,7 @@ from ga4gh.gkm.metaschema.tools.properties import (
     ref_or_curie_target,
     schema_offers_irireference,
 )
+from ga4gh.gkm.metaschema.tools.source_config import apply_metaschema_config
 
 SCHEMA_DEF_KEYWORD_BY_VERSION = {
     "https://json-schema.org/draft-07/schema": "definitions",
@@ -46,6 +47,16 @@ class YamlSchemaProcessor:
     """Load a source schema and resolve its dependencies for schema and documentation generation."""
 
     def __init__(self, schema_fp, root_fp=None):
+        """Load, configure, and process a source and its dependencies.
+
+        :param schema_fp: Source YAML file.
+        :param root_fp: Root source path when loading an import.
+        :raises OSError: If a source or configuration file cannot be read.
+        :raises yaml.YAMLError: If the YAML is invalid.
+        :raises TypeError: If configuration mappings have invalid types.
+        :raises ValueError: If a version, import, or schema constraint is invalid.
+        :raises KeyError: If a required schema field or definition is missing.
+        """
         # Resolved so schema_fp is canonical everywhere it's compared (e.g. a
         # diamond import reaching the same file via two different relative
         # routes must compare equal -- see _register_merge_import).
@@ -53,6 +64,8 @@ class YamlSchemaProcessor:
         self.imported = root_fp is not None
         self.root_schema_fp = root_fp
         self.raw_schema = self.load_schema(schema_fp)
+        apply_metaschema_config(self)
+
         self.id = self.raw_schema["$id"]
         self.yaml_key = self.raw_schema.get("yaml-target", "yaml")
         self.json_key = self.raw_schema.get("json-target", "json")
