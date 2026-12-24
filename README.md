@@ -21,10 +21,11 @@ can keep their current layout. To manage versions across products, add
 [product configuration](docs/schema-authoring/configuration.md) and follow
 the [release guide](docs/release-management/release-prep.md).
 
-To preview the guides locally, install the documentation dependencies and run MkDocs.
+To preview the guides locally, run Zensical from the repository root.
 
     python -m pip install -e '.[docs]'
-    mkdocs serve
+    python -m scripts.build_docs
+    zensical serve
 
 ## Metaschema processing model
 

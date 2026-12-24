@@ -27,8 +27,8 @@ Use these project conventions when applying the general Python examples below.
   Use disposable Git repositories and local submodules for `gkm-release-prep`.
   Never use real credentials or a maintainer’s checkout in release tests.
 - Run `git diff --exit-code -- tests/data` from a clean baseline after tests.
-  Build documentation changes with `mkdocs build --strict` after installing
-  the docs extra. See [contributor guidance](../../../docs/development/contributing.md).
+  Install the docs extra, run `python -m scripts.build_docs`, then run
+  `zensical build --clean --strict`. See [contributor guidance](../../../docs/development/contributing.md).
 
 ## Testing Framework
 
