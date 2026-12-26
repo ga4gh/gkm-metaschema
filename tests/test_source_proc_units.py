@@ -681,3 +681,53 @@ def test_inherited_ref_override_keeps_key_position(tmp_path):
     thing = proc.for_js["$defs"]["Child"]["properties"]["thing"]
     assert list(thing) == ["$ref", "description"]
     assert thing["$ref"].endswith("Gadget")
+
+# --------------------------------------------------------------------------
+# A property may be written as the boolean schema `false` to prohibit it,
+# including a property inherited from an `inherits:` parent.
+# --------------------------------------------------------------------------
+
+
+def _build_false_property_schema(tmp_path, child_properties):
+    schema = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://example.org/schema/falseprop/falseprop-source.yaml",
+        "title": "FalseProp",
+        "type": "object",
+        "$defs": {
+            "Base": {
+                "maturity": "draft",
+                "abstract": True,
+                "description": "base",
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                },
+            },
+            "Child": {
+                "maturity": "draft",
+                "inherits": "Base",
+                "description": "child",
+                "properties": child_properties,
+            },
+        },
+    }
+    fp = tmp_path / "falseprop-source.yaml"
+    with open(fp, "w") as f:
+        yaml.safe_dump(schema, f)
+    return YamlSchemaProcessor(fp)
+
+
+def test_false_property_prohibits_inherited_property(tmp_path):
+    proc = _build_false_property_schema(tmp_path, {"name": False})
+    properties = proc.for_js["$defs"]["Child"]["properties"]
+    assert properties["name"] is False
+    assert properties["id"] == {"type": "string"}
+
+
+def test_false_property_on_class_without_inherits(tmp_path):
+    proc = _build_false_property_schema(
+        tmp_path, {"id": {"type": "string"}, "name": False}
+    )
+    properties = proc.for_js["$defs"]["Child"]["properties"]
+    assert properties["name"] is False
