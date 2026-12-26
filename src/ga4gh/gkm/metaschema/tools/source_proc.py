@@ -819,6 +819,15 @@ class YamlSchemaProcessor:
 
         specialized = []
         for prop, prop_attribs in processed_class_properties.items():
+            # A property may be written as the boolean schema 'false' to prohibit
+            # it (and 'true' to allow anything). Booleans carry no attributes, so
+            # there is nothing to specialize or validate. A prohibited inherited
+            # property replaces the inherited definition.
+            if isinstance(prop_attribs, bool):
+                if prop in inherited_properties:
+                    inherited_properties[prop] = prop_attribs
+                    specialized.append(prop)
+                continue
             # 'extends' no longer exists. A subclass specializes an inherited
             # property by redeclaring it under the same name; it cannot rename.
             if "extends" in prop_attribs:
@@ -1013,7 +1022,9 @@ class YamlSchemaProcessor:
                 schema_definition["description"] = self._scrub_rst_markup(schema_definition["description"])
             if "properties" in schema_definition:
                 for p, p_def in schema_definition["properties"].items():
-                    if "description" in p_def:
+                    # A property may be the boolean schema `false` (prohibited)
+                    # or `true`, which carries no description to scrub.
+                    if isinstance(p_def, dict) and "description" in p_def:
                         p_def["description"] = self._scrub_rst_markup(p_def["description"])
 
     def concretize_class_ref(self, cls_url):
