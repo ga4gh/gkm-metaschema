@@ -446,6 +446,18 @@ class YamlSchemaProcessor:
     def check_processed_schema(self):
         for cls in self.processed_classes:
             cls_def = self.defs[cls]
+            for member in self.raw_defs[cls].get("allOf", []):
+                base = _ref_or_curie_target(member)
+                entry = self._class_registry().get(base)
+                if entry is None:
+                    continue
+                base_def, _ = entry
+                if maturity_levels[cls_def["maturity"]] > maturity_levels[base_def["maturity"]]:
+                    raise ValueError(
+                        f"Class '{cls}' has maturity '{cls_def['maturity']}', which "
+                        f"is more mature than its allOf base '{base}' ('{base_def['maturity']}'). "
+                        f"Fix: lower the maturity of '{cls}' to at most '{base_def['maturity']}'."
+                    )
             if "inherits" in cls_def:
                 inherited_cls_name = cls_def["inherits"]
                 if ":" in inherited_cls_name:
@@ -617,14 +629,11 @@ class YamlSchemaProcessor:
             revised_path = base.joinpath(export_key, class_ref)
         return str(revised_path)
 
-    def _class_registry_for_lost_irireference_check(self) -> dict:
+    def _class_registry(self) -> dict:
         """Map class name -> (raw_def, owning_processor), across this
         processor and its transitive imports. Class names are assumed
-        unique across the whole merged system. Used only by the
-        LostIriReferenceWarning check below -- kept self-contained here
-        (deliberately not shared with y2t.py's own _class_registry) so this
-        check has no dependency on the rendering module."""
-        cached = getattr(self, "_lost_irireference_registry", None)
+        unique across the whole merged system."""
+        cached = getattr(self, "_class_registry_cache", None)
         if cached is not None:
             return cached
         registry: dict = {}
@@ -639,7 +648,7 @@ class YamlSchemaProcessor:
                 collect(imported, seen)
 
         collect(self, set())
-        self._lost_irireference_registry = registry
+        self._class_registry_cache = registry
         return registry
 
     def _effective_raw_properties(self, class_name: str, _seen: frozenset = frozenset()) -> dict:
@@ -649,7 +658,7 @@ class YamlSchemaProcessor:
         LostIriReferenceWarning check only. Mirrors (without sharing code
         with) y2t.py's ``flatten_allof``/inheritance-merge; ``_seen`` guards
         against a cyclic chain."""
-        registry = self._class_registry_for_lost_irireference_check()
+        registry = self._class_registry()
         if class_name in _seen or class_name not in registry:
             return {}
         raw_def, _owner = registry[class_name]
