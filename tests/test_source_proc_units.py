@@ -11,8 +11,7 @@ import warnings
 import pytest
 import yaml
 
-from ga4gh.gkm.metaschema.tools.source_proc import LostIriReferenceWarning
-from ga4gh.gkm.metaschema.tools.source_proc import YamlSchemaProcessor
+from ga4gh.gkm.metaschema.tools.source_proc import LostIriReferenceWarning, YamlSchemaProcessor
 
 
 def _build_parent_child(tmp_path, parent_type_prop, child_type_prop):
@@ -296,15 +295,16 @@ def test_local_ref_is_allowed(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def _build_sealed_schema(tmp_path, defs):
+def _build_sealed_schema(tmp_path, defs, filename="sealed-source.yaml", **options):
     schema = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "https://example.org/schema/sealed/sealed-source.yaml",
         "title": "Sealed",
         "type": "object",
         "$defs": defs,
+        **options,
     }
-    fp = tmp_path / "sealed-source.yaml"
+    fp = tmp_path / filename
     with open(fp, "w") as f:
         yaml.safe_dump(schema, f)
     return YamlSchemaProcessor(fp)
@@ -681,3 +681,40 @@ def test_inherited_ref_override_keeps_key_position(tmp_path):
     thing = proc.for_js["$defs"]["Child"]["properties"]["thing"]
     assert list(thing) == ["$ref", "description"]
     assert thing["$ref"].endswith("Gadget")
+
+
+@pytest.mark.parametrize("imported", [False, True])
+def test_allof_maturity_checks_every_base(tmp_path, imported):
+    base = {"maturity": "draft", "description": "Base"}
+    defs = {"Stable": {"maturity": "normative", "description": "Stable"}}
+    refs = []
+    options = {}
+    if imported:
+        _build_sealed_schema(tmp_path, {"Base": base}, filename="base-source.yaml")
+        options = {"imports": {"base": "base-source.yaml"}, "namespaces": {"ext": "base.yaml#/$defs/"}}
+        refs.append({"$refCurie": "ext:Base"})
+    else:
+        defs["Base"] = base
+        refs.extend([{"$ref": "#/$defs/Stable"}, {"$ref": "#/$defs/Base"}])
+    defs["Profile"] = {"maturity": "trial use", "description": "Profile", "allOf": refs}
+    with pytest.raises(ValueError, match="Profile.*more mature.*Base"):
+        _build_sealed_schema(tmp_path, defs, **options)
+
+
+@pytest.mark.parametrize("maturity", ["trial use", "normative"])
+def test_allof_maturity_ignores_alternatives_and_property_refs(tmp_path, maturity):
+    ref = {"$ref": "#/$defs/Draft"}
+    _build_sealed_schema(
+        tmp_path,
+        {
+            "Draft": {"maturity": "draft", "description": "Draft"},
+            "Base": {"maturity": maturity, "description": "Base"},
+            "Profile": {
+                "maturity": "trial use",
+                "description": "Profile",
+                "allOf": [{"$ref": "#/$defs/Base"}, {"properties": {"item": ref}}],
+                "oneOf": [ref],
+                "anyOf": [ref],
+            },
+        },
+    )
